@@ -1,0 +1,8 @@
+# gan config. Fill in during the owning ticket. Shared values follow CLAUDE.md section 4.
+model: gan
+seed: 42
+amp: true
+checkpoint_every_min: 15
+budget_hours: 3
+select_best_by: val_crps
+n_members: 10

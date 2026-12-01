@@ -1,0 +1,10 @@
+# TODO: pin versions to match the Colab runtime before T1 merges (CLAUDE.md section 5).
+numpy
+scipy
+torch
+xarray
+zarr
+gcsfs
+pyyaml
+matplotlib
+pytest
