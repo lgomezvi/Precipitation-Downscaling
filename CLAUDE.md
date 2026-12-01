@@ -1,5 +1,7 @@
 # AML Downscaling Project: Agent Handoff
 
+**First and last: read `stage.md` at the start of every session and update your ticket's section in it at the end (rules are at the top of that file).** It records who touched which ticket last and where they left off.
+
 Read this whole file before you change any code. It is the single source of truth for scope, data, interfaces and rules. If this file and a ticket disagree, this file wins. If you think this file is wrong, stop and tell the human. Do not change it yourself.
 
 Last updated: Day 2 (Tue Dec 1, 2026).
@@ -178,6 +180,7 @@ def predict(model, x_mmh: np.ndarray, n_members: int) -> np.ndarray:
 
 ```
 CLAUDE.md                 this file (AGENTS.md is a copy or symlink)
+stage.md                  live status and handoff log; first and last file each agent touches
 README.md                 short human quick start
 requirements.txt          pinned versions
 configs/                  one YAML per model: unet.yaml, diffusion.yaml, gan.yaml
