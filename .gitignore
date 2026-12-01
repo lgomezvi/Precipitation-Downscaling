@@ -22,3 +22,6 @@ credentials*.json
 
 *.npy
 !tests/fixtures/*.npy
+# Small local test fixtures are allowed (CLAUDE.md section 7)
+!tests/fixtures/
+!tests/fixtures/*.npy

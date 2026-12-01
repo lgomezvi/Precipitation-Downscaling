@@ -230,6 +230,11 @@ auth.authenticate_user()  # needed for PARDIG only
 - Every training script must resume from `last.pt` after a Colab disconnect.
 - Prefer small and readable over clever. Each team member must be able to explain the code in the presentation.
 - If a spec is unclear, ask the human. Do not guess.
+- Agents have no access to Google Drive. Real data exists only in Colab.
+- For local work use tests/fixtures/ only: 48 hours (2023-07-13 to 2023-07-14 UTC),
+  X_48h.npy and Y_48h.npy (48, 64, 64) float32 mm/h, t_48h.npy, lat.npy, lon.npy.
+- Unit tests use random tensors. Integration tests use the fixtures.
+- Never write code that requires Drive to import or to run tests.
 
 ## 8. Tickets
 
