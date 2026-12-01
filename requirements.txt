@@ -1,10 +1,11 @@
-# TODO: pin versions to match the Colab runtime before T1 merges (CLAUDE.md section 5).
-numpy
-scipy
-torch
-xarray
+# Pinned to the Colab runtime (Python 3.13), Day 2.
+# torch is pinned by version only (no +cpu wheel URL) so Colab keeps its CUDA build on a T4.
+numpy==2.4.6
+scipy==1.16.3
+torch==2.14.1
+xarray==2025.12.0
 zarr
-gcsfs
-pyyaml
-matplotlib
+gcsfs==2025.12.0
+PyYAML==6.0.3
+matplotlib==3.10.0
 pytest
