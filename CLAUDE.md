@@ -53,10 +53,11 @@ Main expected result: the generative models win on CRPS, CSI at high thresholds 
 - Training target: PARDIG. Radar is a gated second experiment.
 - Day 2 starts with a full U-Net run on 2016 to 2021, scored on 2022.
 - Workflow: code lives in this repo, agents write and test it, Colab only runs it.
+- Evaluation subset (decided Day 2): 1,000 wet hours from the split (seed 42) plus every hour of 2023-07-13 to 2023-07-16. See section 4, Evaluation.
 
 ### Open decisions (human decides, do not assume)
 
-1. Test subset: 1,000 wet hours plus flood days (suggested), or full 2023, or season-stratified.
+1. ~~Test subset~~ Decided Day 2: 1,000 wet hours plus flood days. Moved to "Decisions taken".
 2. Diffusion: direct conditional first with CorrDiff residual as Day 5 fallback (suggested), or residual from the start.
 3. Reporting if both generative models pass: equal weight (suggested), focus on one, or a mixed 20-member ensemble.
 
@@ -132,7 +133,7 @@ def predict(model, x_mmh: np.ndarray, n_members: int) -> np.ndarray:
 
 ### Evaluation
 
-- `eval_idx.npy`: 1,000 wet hours from the split (seed 42) plus every hour of 2023-07-13 to 2023-07-16. Pending open decision 1.
+- `eval_idx.npy`: 1,000 wet hours from the split (seed 42) plus every hour of 2023-07-13 to 2023-07-16. Decided Day 2.
 - Ensemble size M = 10 for generative models.
 - Metrics, each on all hours and on wet hours only:
   - RMSE and MAE of the ensemble mean.
@@ -231,7 +232,7 @@ auth.authenticate_user()  # needed for PARDIG only
 - Prefer small and readable over clever. Each team member must be able to explain the code in the presentation.
 - If a spec is unclear, ask the human. Do not guess.
 - Agents have no access to Google Drive. Real data exists only in Colab.
-- For local work use tests/fixtures/ only: 48 hours (2023-07-13 to 2023-07-14 UTC),
+- For local work use tests/fixtures/ only: 48 hours (2023-07-14 to 2023-07-15 UTC),
   X_48h.npy and Y_48h.npy (48, 64, 64) float32 mm/h, t_48h.npy, lat.npy, lon.npy.
 - Unit tests use random tensors. Integration tests use the fixtures.
 - Never write code that requires Drive to import or to run tests.
