@@ -108,7 +108,7 @@ data/X_{train,val,test}.npy        (N, 64, 64) float32 mm/h, ERA5 on 0.1 deg gri
 data/Y_{train,val,test}.npy        (N, 64, 64) float32 mm/h, PARDIG hourly
 data/t_{train,val,test}.npy        (N,) datetime64, UTC
 data/idx_train.npy                 indices of the training subset
-data/eval_idx.npy                  fixed evaluation subset
+data/eval_idx_{val,test}.npy       fixed evaluation subsets (val: 1,000 wet; test: + flood days)
 static/elev.npy, static/lsm.npy    (64, 64), terrain ablation only
 checkpoints/{model}/last.pt, best.pt
 preds/{model}_{split}.npy          (N_eval, M, 64, 64) float16 mm/h, M=1 if deterministic
@@ -135,7 +135,7 @@ def predict(model, x_mmh: np.ndarray, n_members: int) -> np.ndarray:
 
 ### Evaluation
 
-- `eval_idx.npy`: 1,000 wet hours from the split (seed 42) plus every hour of 2023-07-13 to 2023-07-16. Decided Day 2.
+- `eval_idx_{split}.npy`: 1,000 wet hours from the split (seed 42) plus every hour of 2023-07-13 to 2023-07-16 that falls in it, so val has 1,000 hours and test 1,000 + 96 (minus overlap). Decided Day 2.
 - Ensemble size M = 10 for generative models.
 - Metrics, each on all hours and on wet hours only:
   - RMSE and MAE of the ensemble mean.
