@@ -2,7 +2,7 @@
 
 DATA303 AML team project: generative downscaling of ERA5 rainfall (0.25 deg) to 0.1 deg over South Korea, with PARDIG as target.
 
-**Read [stage.md](stage.md) first (current status), then [CLAUDE.md](CLAUDE.md) (the contract).** It is the single source of truth (AGENTS.md is a symlink to it).
+**Read [stage.md](stage.md) first (current status), then [CLAUDE.md](CLAUDE.md) (the contract).** CLAUDE.md is the single source of truth; AGENTS.md is a symlink to it.
 
 ## Quick start (Colab)
 
