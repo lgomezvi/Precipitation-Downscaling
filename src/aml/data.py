@@ -19,6 +19,9 @@ FLOOD_START = np.datetime64("2023-07-13T00:00")
 FLOOD_END = np.datetime64("2023-07-16T23:00")  # inclusive
 SEED = 42
 SPLITS = ("train", "val", "test")
+SPLIT_YEARS = {"train": range(2016, 2022), "val": range(2022, 2023), "test": range(2023, 2024)}
+GRID_LAT = np.round(33.0 + 0.1 * np.arange(64), 1)  # south to north
+GRID_LON = np.round(124.5 + 0.1 * np.arange(64), 1)
 
 
 def _xp(a):

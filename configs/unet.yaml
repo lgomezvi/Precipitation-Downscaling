@@ -1,7 +1,13 @@
-# unet config. Fill in during the owning ticket. Shared values follow CLAUDE.md section 4.
+# U-Net baseline (T1). Shared values follow CLAUDE.md section 4.
 model: unet
 seed: 42
 amp: true
 checkpoint_every_min: 15
 budget_hours: 1
 select_best_by: val_mae
+batch_size: 32
+lr: 0.0002
+weight_decay: 0.0001
+max_epochs: 30
+num_workers: 2
+predict_batch: 128
