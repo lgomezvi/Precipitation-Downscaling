@@ -28,7 +28,7 @@ Day 3 (Wed Dec 2, 2026). Freeze: Day 7 (Sun Dec 6). Submit: Day 10 (Wed Dec 9).
 | --- | --- | --- | --- | --- | --- |
 | T0 Scaffold | Laura | `main` | done | Antigravity for Laura, Dec 1 19:40 | none |
 | T1 Baseline | Laura | `t1-baseline` | done | Antigravity for Laura, Dec 2 15:21 | Merged to `main`. Bar for T2/T3: val CRPS < 0.3245 mm/h |
-| T2 Diffusion | Laura | `t2-diffusion` | not started | none | Ready to start on `t2-diffusion` (branch from `main`). Needs open decision 2 |
+| T2 Diffusion | Laura | `t2-diffusion` | waiting on Colab run | Antigravity for Laura, Dec 2 16:17 | Laura runs T2 cells in `notebooks/run.ipynb`, pastes JSON & figures back |
 | T3 GAN | Matheo | `t3-gan` | not started | none | Can start: branch from `main`, use `UNetBackbone(noise_inject=True)` |
 | T4 Radar | Ahmed | `t4-radar` | not started | none | `scripts/radar_extract.py`; gate end of Day 3 |
 | T5 Terrain | Ahmed | `t5-terrain` | not started | none | Ready to start (T1 U-Net is on `main`) |
@@ -71,14 +71,14 @@ Day 3 (Wed Dec 2, 2026). Freeze: Day 7 (Sun Dec 6). Submit: Day 10 (Wed Dec 9).
 
 ## T2 Diffusion
 
-- **Status:** not started
-- **Last touched:** none
-- **Where it stands:** Stub only. Open decision 2 (direct vs residual) still with the humans.
-- **Next step:** wait for the T1 shared pieces on `main`.
+- **Status:** waiting on Colab run
+- **Last touched:** Antigravity (agent) for Laura, Wed Dec 2 16:17
+- **Where it stands:** Open decision 2 settled: direct conditional diffusion first (CorrDiff residual as Day 5 fallback if needed). Implemented on `t2-diffusion`: `src/aml/diffusion.py` (cosine schedule, 1000 steps, v-prediction, ERA5 concatenated to noisy target in `[-1, 1]`, EMA 0.999, DDIM 50-step sampling, atomic `last.pt` save every 15 min + each epoch, `best.pt` by val CRPS on `eval_idx_val`), `configs/diffusion.yaml`, `plots.py --t2` (4 members vs PARDIG + spectra), `notebooks/run.ipynb` updated. 44 CPU tests pass in 43 s.
+- **Next step:** Laura runs in Colab on branch `t2-diffusion` (T4 GPU): `aml.diffusion`, `aml.eval --model diffusion --split val`, `aml.plots --t2`. Paste val metrics JSON and figures. Done when val CRPS < `0.3245 mm/h` (U-Net MAE) and power spectrum beats U-Net.
 - **Colab results:** none yet.
 
 **Log (newest first)**
-- (empty)
+- Dec 2 16:17, Antigravity for Laura: implemented T2 direct conditional diffusion, `--t2` plots, `run.ipynb` cells, and CPU/fixture tests on `t2-diffusion` (`44 passed`). Open decision 2 settled (direct first).
 
 ## T3 GAN
 
@@ -133,7 +133,7 @@ Day 3 (Wed Dec 2, 2026). Freeze: Day 7 (Sun Dec 6). Submit: Day 10 (Wed Dec 9).
 
 ## Needs a human
 
-- [ ] Laura: add Ahmed and Matheo as GitHub collaborators.
-- [ ] Laura: share `MyDrive/aml/`; Ahmed and Matheo add a shortcut to it in My Drive.
-- [ ] Team: open decision 2 (diffusion direct vs residual), before T2 starts.
+- [x] Laura: add Ahmed and Matheo as GitHub collaborators.
+- [x] Laura: share `MyDrive/aml/`; Ahmed and Matheo add a shortcut to it in My Drive.
+- [x] Team: open decision 2 (diffusion direct vs residual), before T2 starts.
 - [ ] Team: open decision 3 (reporting if both generative models pass), by Day 7.
