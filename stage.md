@@ -27,11 +27,11 @@ Day 3 (Wed Dec 2, 2026). Freeze: Day 7 (Sun Dec 6). Submit: Day 10 (Wed Dec 9).
 | Ticket | Owner | Branch | Status | Last touched (who, when) | Next step |
 | --- | --- | --- | --- | --- | --- |
 | T0 Scaffold | Laura | `main` | done | Antigravity for Laura, Dec 1 19:40 | none |
-| T1 Baseline | Laura | `t1-baseline` | waiting on Colab run | Antigravity for Laura, Dec 2 07:16 | Laura runs T1 cells in `notebooks/run.ipynb`, pastes JSONs back |
-| T2 Diffusion | Laura | `t2-diffusion` | not started | none | Can start: shared pieces on `main`. Needs open decision 2 |
+| T1 Baseline | Laura | `t1-baseline` | done | Antigravity for Laura, Dec 2 15:21 | Merged to `main`. Bar for T2/T3: val CRPS < 0.3245 mm/h |
+| T2 Diffusion | Laura | `t2-diffusion` | not started | none | Ready to start on `t2-diffusion` (branch from `main`). Needs open decision 2 |
 | T3 GAN | Matheo | `t3-gan` | not started | none | Can start: branch from `main`, use `UNetBackbone(noise_inject=True)` |
 | T4 Radar | Ahmed | `t4-radar` | not started | none | `scripts/radar_extract.py`; gate end of Day 3 |
-| T5 Terrain | Ahmed | `t5-terrain` | not started | none | After T1 U-Net lands |
+| T5 Terrain | Ahmed | `t5-terrain` | not started | none | Ready to start (T1 U-Net is on `main`) |
 | T6 Flood case | Matheo | `t6-flood` | not started | none | Day 8 |
 | T7 Deliverables | All | `t7-final` | not started | none | Days 9-10 |
 
@@ -52,17 +52,19 @@ Day 3 (Wed Dec 2, 2026). Freeze: Day 7 (Sun Dec 6). Submit: Day 10 (Wed Dec 9).
 
 ## T1 Baseline
 
-- **Status:** waiting on Colab run
-- **Last touched:** Antigravity (agent) for Laura, Wed Dec 2 07:16
-- **Where it stands:** All T1 code written; 41 CPU tests pass in about 12 s (unit tests on random tensors, plus an end-to-end fixture test that runs build_dataset, U-Net train and resume, preds, eval and figure in a temp `AML_ROOT`).
-  - On `main` already (merged early so T2/T3 can start): `paths.py` (default `/content/drive/MyDrive/aml`, override `AML_ROOT`), `data.py` (transforms, `is_wet`, `training_subset`, `eval_subset`, `load_split` with the test split locked unless `allow_test=True`, `DownscalingDataset`), `backbone.py` (`UNetBackbone`, 7.08M params, `time_embed=` and `noise_inject=` hooks), `metrics.py` (fair CRPS via sorted identity, CSI, spectrum, rank hist with random tie-break).
-  - On `t1-baseline` only: `unet.py` (AdamW 2e-4, batch 32, MSE in model space, AMP, 1 h budget across sessions, atomic `last.pt` save every 15 min + each epoch, `best.pt` by val MAE on `eval_idx_val`), `eval.py` (`--model bilinear` also writes its preds from X), `plots.py` (`--t1` = 3 wettest val eval hours), `scripts/build_dataset.py` (reads Day 1 monthly `.npz` in `ERA5_PARADIG_2016_2023/`, auto-detects keys X/era5, Y/pardig, time, flips lat if needed, drops NaN/duplicate hours, clamps to [0, 75], writes splits + `idx_train` + `eval_idx_{val,test}`, runs the July 2023 alignment check and fails loudly if it does not hold).
-  - Contract change (human decision Day 2): `eval_idx_{val,test}.npy` instead of one `eval_idx.npy`. CLAUDE.md updated.
-- **Next step:** Laura runs in Colab on branch `t1-baseline` (T4 GPU): build_dataset, eval bilinear, unet, eval unet, plots --t1. Paste the printed build report, both metrics JSONs, and the figure. If the U-Net beats bilinear on val RMSE and MAE (all and wet) and alignment is ok, merge `t1-baseline` to `main`.
-- **Unknowns to check in the Colab output:** the actual key names inside the Day 1 `.npz` (script handles X/Y/time and era5/pardig/time); whether the .npz include latitude (if not, flip check is skipped and the alignment check is the guard).
-- **Colab results:** none yet.
+- **Status:** done
+- **Last touched:** Antigravity (agent) for Laura, Wed Dec 2 15:21
+- **Where it stands:** Merged to `main`. `build_dataset.py` built the frozen `data/` files on Drive (July 2023 alignment check passed), both baselines scored on 2022 (`val`, 1,000 wet hours), and `t1_val_panels.png` generated. 41 CPU tests pass on `main`.
+- **Next step:** none. (T2 and T3 must beat U-Net val MAE = `0.3245 mm/h` with val CRPS.)
+- **Colab results:** (`val`, `n_hours = 1000`, all = wet):
+  - **Bilinear ERA5:** RMSE `1.5772`, MAE `0.3960`, Bias `+0.0003`, CRPS `0.3960`, CSI@1 `0.4038`, CSI@5 `0.1249`, CSI@10 `0.0357`.
+  - **U-Net:** RMSE `1.4953`, MAE `0.3245`, Bias `-0.1175`, CRPS `0.3245`, CSI@1 `0.4284`, CSI@5 `0.0707`, CSI@10 `0.0147`.
+  - U-Net beats bilinear on val RMSE (`1.495 < 1.577`) and MAE (`0.325 < 0.396`); shows expected MSE blur and under-predicted heavy rain (`csi_5`, `csi_10`).
 
 **Log (newest first)**
+- Dec 2 15:21, Antigravity for Laura: verified U-Net beats bilinear on val, merged `t1-baseline` to `main`, 41 tests pass.
+- Dec 2 14:45, Antigravity for Laura: fixed `raw_monthly_dir` in `paths.py` (`ERA5_PARDIG_2016_2023`).
+- Dec 2 14:35, Antigravity for Laura: simplified `run.ipynb` clone for public repo and pushed to `main` + `t1-baseline`.
 - Dec 2 07:16, Antigravity for Laura: unet, eval, plots, build_dataset, run.ipynb (`BRANCH` setting) pushed to `t1-baseline` (43f226f). 41 tests pass.
 - Dec 2 07:12, Antigravity for Laura: shared pieces merged to `main` (c105c4a). Backbone bumped to 4 bottleneck blocks to hit ~7M params.
 - Dec 1 20:04, Antigravity for Laura: decided with Laura: eval subset per split; build from Day 1 monthly `.npz`.
