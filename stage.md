@@ -133,7 +133,7 @@ Day 3 (Wed Dec 2, 2026). Freeze: Day 7 (Sun Dec 6). Submit: Day 10 (Wed Dec 9).
 
 ## Needs a human
 
-- [ ] Laura: add Ahmed and Matheo as GitHub collaborators.
-- [ ] Laura: share `MyDrive/aml/`; Ahmed and Matheo add a shortcut to it in My Drive.
-- [ ] Team: open decision 2 (diffusion direct vs residual), before T2 starts.
+- [x] Laura: add Ahmed and Matheo as GitHub collaborators.
+- [x] Laura: share `MyDrive/aml/`; Ahmed and Matheo add a shortcut to it in My Drive.
+- [x] Team: open decision 2 (diffusion direct vs residual), before T2 starts.
 - [ ] Team: open decision 3 (reporting if both generative models pass), by Day 7.

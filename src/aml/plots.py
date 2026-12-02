@@ -87,12 +87,36 @@ def t1_figure(n_hours: int = 3):
     print(f"wrote {out}")
 
 
+def t2_figure():
+    """T2: 4 diffusion members next to PARDIG for the wettest val hour, plus spectra."""
+    import json
+    _, Y, _ = data.load_split("val")
+    eidx = np.load(paths.eval_idx_path("val"))
+    diff = np.load(paths.preds_path("diffusion", "val")).astype(np.float32)
+    y = np.asarray(Y[eidx])
+    i = int(np.argmax(y.mean(axis=(1, 2))))
+    fig_dir = paths.figures_dir()
+    fig_dir.mkdir(parents=True, exist_ok=True)
+    out_m = fig_dir / "t2_val_members.png"
+    plot_members(diff[i], y[i], out_m, n_show=4)
+    print(f"wrote {out_m}")
+    ms = [json.loads(paths.metrics_path(m, "val").read_text())
+          for m in ("bilinear", "unet", "diffusion") if paths.metrics_path(m, "val").exists()]
+    if ms:
+        out_s = fig_dir / "t2_val_spectra.png"
+        plot_spectra(ms, out_s)
+        print(f"wrote {out_s}")
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--t1", action="store_true", help="T1 panel figure")
+    p.add_argument("--t2", action="store_true", help="T2 member and spectra figures")
     a = p.parse_args()
     if a.t1:
         t1_figure()
+    if a.t2:
+        t2_figure()
 
 
 if __name__ == "__main__":
