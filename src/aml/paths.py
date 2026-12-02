@@ -19,7 +19,7 @@ def root() -> Path:
 
 def raw_monthly_dir() -> Path:
     """Day 1 output: one merged ERA5 + PARDIG .npz per month."""
-    return root() / "ERA5_PARADIG_2016_2023"
+    return root() / "ERA5_PARDIG_2016_2023"
 
 
 def data_dir() -> Path:
