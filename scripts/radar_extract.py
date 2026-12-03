@@ -114,7 +114,9 @@ def extract_month(
         if pre_downloaded_tar is None:
             size_mb = catalog[tar_name]["size"] / (1024 * 1024)
             print(f"[{ym}] downloading {tar_name} ({size_mb:.1f} MB) ...", flush=True)
-            radar.download_file(catalog[tar_name]["url"], tar_path)
+            radar.download_file(
+                catalog[tar_name]["url"], tar_path, expected_size=catalog[tar_name].get("size") or None
+            )
             dl_s = time.monotonic() - t0
             print(f"[{ym}] downloaded in {dl_s:.1f}s; aggregating 10-min frames on native grid ...", flush=True)
         else:
@@ -191,7 +193,9 @@ def extract_months(
         size_mb = catalog[tar_name]["size"] / (1024 * 1024)
         print(f"[{ym}] prefetching {tar_name} ({size_mb:.1f} MB) ...", flush=True)
         t_dl = time.monotonic()
-        radar.download_file(catalog[tar_name]["url"], dst)
+        radar.download_file(
+            catalog[tar_name]["url"], dst, expected_size=catalog[tar_name].get("size") or None
+        )
         print(f"[{ym}] prefetched {tar_name} in {time.monotonic() - t_dl:.1f}s", flush=True)
         return dst
 

@@ -19,6 +19,7 @@ Key dataset traps handled here (CLAUDE.md section 3):
 """
 from __future__ import annotations
 
+import http.client
 import io
 import json
 import os
@@ -90,6 +91,10 @@ def raw_grid_dir() -> Path:
 
 def gate_report_path() -> Path:
     return radar_dir() / "gate_report.json"
+
+
+def catalog_cache_path() -> Path:
+    return radar_dir() / "zenodo_catalog.json"
 
 
 def alignment_figure_path() -> Path:
@@ -602,32 +607,58 @@ def load_native_grid(grid_path: Path) -> tuple[np.ndarray, np.ndarray]:
 
 # ----------------------------------------------------------- Zenodo helpers
 
-def fetch_zenodo_files(record_id: str, timeout: int = 60) -> dict[str, dict]:
-    """Query Zenodo REST API and return {filename: {url, size, checksum}}."""
+def fetch_zenodo_files(record_id: str, timeout: int = 90, retries: int = 5) -> dict[str, dict]:
+    """Query Zenodo REST API with retry/backoff and return {filename: {url, size, checksum}}."""
     url = ZENODO_API_TMPL.format(record_id=record_id)
-    req = urllib.request.Request(url, headers={"User-Agent": "aml-downscaling-t4/1.0"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        payload = json.loads(resp.read().decode("utf-8"))
-    files = {}
-    for entry in payload.get("files", []):
-        key = entry.get("key") or entry.get("filename")
-        link = entry.get("links", {}).get("self") or entry.get("links", {}).get("content")
-        if not link:
-            link = f"https://zenodo.org/records/{record_id}/files/{key}?download=1"
-        files[key] = {
-            "url": link,
-            "size": int(entry.get("size", 0)),
-            "checksum": entry.get("checksum"),
-            "record_id": record_id,
-        }
-    return files
+    last_err = None
+    for attempt in range(1, retries + 1):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "aml-downscaling-t4/1.0"})
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+            files = {}
+            for entry in payload.get("files", []):
+                key = entry.get("key") or entry.get("filename")
+                link = entry.get("links", {}).get("self") or entry.get("links", {}).get("content")
+                if not link:
+                    link = f"https://zenodo.org/records/{record_id}/files/{key}?download=1"
+                files[key] = {
+                    "url": link,
+                    "size": int(entry.get("size", 0)),
+                    "checksum": entry.get("checksum"),
+                    "record_id": record_id,
+                }
+            return files
+        except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as exc:
+            last_err = exc
+            if attempt < retries:
+                wait = 5 * attempt
+                print(f"Zenodo API retry {attempt}/{retries} for {record_id} after {exc}; sleeping {wait}s ...", flush=True)
+                time.sleep(wait)
+    raise RuntimeError(f"Failed querying Zenodo record {record_id} after {retries} attempts: {last_err}")
 
 
-def resolve_zenodo_catalog() -> dict[str, dict]:
+def resolve_zenodo_catalog(use_cache: bool = True) -> dict[str, dict]:
     """Return combined file catalog across RRBF-KMA Part 1 and Part 2 Zenodo records."""
+    cache = catalog_cache_path()
+    if use_cache and cache.exists():
+        try:
+            cached = json.loads(cache.read_text())
+            if isinstance(cached, dict) and len(cached) >= len(ALL_MONTHS):
+                return cached
+        except Exception:
+            pass
     catalog = {}
     for rid in (ZENODO_PART1_ID, ZENODO_PART2_ID):
         catalog.update(fetch_zenodo_files(rid))
+    if use_cache:
+        try:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            tmp = cache.with_suffix(".tmp.json")
+            tmp.write_text(json.dumps(catalog, indent=2) + "\n")
+            os.replace(tmp, cache)
+        except OSError:
+            pass
     return catalog
 
 
@@ -653,8 +684,14 @@ def find_grid_filename(catalog: dict[str, dict]) -> str:
     return candidates[0]
 
 
-def download_file(url: str, dst: Path, retries: int = 3, chunk_bytes: int = 4 * 1024 * 1024) -> Path:
-    """Stream-download a URL to dst atomically with simple retry/backoff."""
+def download_file(
+    url: str,
+    dst: Path,
+    retries: int = 5,
+    chunk_bytes: int = 4 * 1024 * 1024,
+    expected_size: int | None = None,
+) -> Path:
+    """Stream-download a URL to dst atomically with HTTP Range resume and retry/backoff."""
     dst = Path(dst)
     dst.parent.mkdir(parents=True, exist_ok=True)
     tmp = dst.with_suffix(dst.suffix + ".part")
@@ -662,21 +699,45 @@ def download_file(url: str, dst: Path, retries: int = 3, chunk_bytes: int = 4 * 
     last_err = None
     for attempt in range(1, retries + 1):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "aml-downscaling-t4/1.0"})
-            with urllib.request.urlopen(req, timeout=180) as resp, open(tmp, "wb") as out:
-                while True:
-                    buf = resp.read(chunk_bytes)
-                    if not buf:
-                        break
-                    out.write(buf)
+            existing = tmp.stat().st_size if tmp.exists() else 0
+            if expected_size and existing == expected_size:
+                os.replace(tmp, dst)
+                return dst
+            headers = {"User-Agent": "aml-downscaling-t4/1.0"}
+            if existing > 0:
+                headers["Range"] = f"bytes={existing}-"
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, timeout=180) as resp:
+                status = getattr(resp, "status", 200)
+                mode = "ab" if (existing > 0 and status == 206) else "wb"
+                with open(tmp, mode) as out:
+                    while True:
+                        buf = resp.read(chunk_bytes)
+                        if not buf:
+                            break
+                        out.write(buf)
+            if expected_size and tmp.stat().st_size != expected_size:
+                raise OSError(
+                    f"incomplete download: got {tmp.stat().st_size} / {expected_size} bytes"
+                )
             os.replace(tmp, dst)
             return dst
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        except urllib.error.HTTPError as exc:
             last_err = exc
-            if tmp.exists():
+            if exc.code == 416 and tmp.exists():  # range not satisfiable -> restart cleanly
                 tmp.unlink(missing_ok=True)
             if attempt < retries:
-                time.sleep(3 * attempt)
+                wait = 5 * attempt
+                print(f"Download retry {attempt}/{retries} after HTTP {exc.code}; sleeping {wait}s ...", flush=True)
+                time.sleep(wait)
+        except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as exc:
+            last_err = exc
+            if attempt < retries:
+                wait = 5 * attempt
+                print(f"Download retry {attempt}/{retries} after {exc}; sleeping {wait}s ...", flush=True)
+                time.sleep(wait)
+    if tmp.exists():
+        tmp.unlink(missing_ok=True)
     raise RuntimeError(f"Failed downloading {url} after {retries} attempts: {last_err}")
 
 
