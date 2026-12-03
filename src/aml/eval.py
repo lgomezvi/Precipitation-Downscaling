@@ -13,7 +13,7 @@ import numpy as np
 
 from aml import data, metrics, paths
 
-CHECKPOINTS = {"bilinear": None}  # models without a checkpoint
+CHECKPOINTS = {"bilinear": None, "mixed": "mixed(diffusion+gan)"}  # models without a single checkpoint
 
 
 def git_commit() -> str:
@@ -63,10 +63,23 @@ def write_bilinear_preds(split: str, allow_test: bool = False) -> None:
     np.save(out, np.clip(np.asarray(X[eidx]), 0, data.MAX_MMH)[:, None].astype(np.float16))
 
 
+def write_mixed_preds(split: str) -> None:
+    """Mixed 20-member ensemble (open decision 3): concat diffusion + gan preds along members."""
+    p_diff = np.load(paths.preds_path("diffusion", split))
+    p_gan = np.load(paths.preds_path("gan", split))
+    if p_diff.shape[0] != p_gan.shape[0] or p_diff.shape[2:] != p_gan.shape[2:]:
+        raise ValueError(f"cannot mix diffusion {p_diff.shape} and gan {p_gan.shape}")
+    out = paths.preds_path("mixed", split)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    np.save(out, np.concatenate([p_diff, p_gan], axis=1).astype(np.float16))
+
+
 def evaluate(model: str, split: str, allow_test: bool = False) -> dict:
     """Score preds/{model}_{split}.npy on the split's eval subset and write the JSON."""
     if model == "bilinear":
         write_bilinear_preds(split, allow_test)
+    elif model == "mixed":
+        write_mixed_preds(split)
     _, Y, _ = data.load_split(split, allow_test=allow_test)
     eidx = np.load(paths.eval_idx_path(split))
     pred = np.load(paths.preds_path(model, split)).astype(np.float32)

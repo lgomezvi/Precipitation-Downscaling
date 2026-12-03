@@ -108,15 +108,61 @@ def t2_figure():
         print(f"wrote {out_s}")
 
 
+def plot_rank_hist(metrics_list, out_path=None):
+    """Side-by-side rank histograms for generative models; dashed line = flat (ideal)."""
+    gen = [m for m in metrics_list if m.get("rank_hist")]
+    if not gen:
+        raise ValueError("no generative metrics with rank_hist found")
+    fig, axes = plt.subplots(1, len(gen), figsize=(4.0 * len(gen), 3.2), squeeze=False)
+    for ax, m in zip(axes[0], gen):
+        h = np.asarray(m["rank_hist"], dtype=float)
+        x = np.arange(len(h))
+        ax.bar(x, h, width=0.8, color="steelblue", edgecolor="white")
+        ax.axhline(1.0 / len(h), color="black", ls="--", lw=1.2, label="uniform")
+        ax.set_title(f"{m['model']} (M={m['n_members']})", fontsize=10)
+        ax.set_xlabel("rank")
+        ax.set_ylabel("frequency")
+        ax.set_ylim(0, max(0.25, h.max() * 1.15))
+    axes[0, 0].legend(fontsize=8)
+    fig.tight_layout()
+    if out_path:
+        fig.savefig(out_path, dpi=120, bbox_inches="tight")
+    return fig
+
+
+def calibration_figures(split: str = "val"):
+    """Plot rank histograms and all-model spectra for every scored model on split."""
+    import json
+    models = ("bilinear", "unet", "unet_terrain", "gan", "diffusion", "diffusion_residual", "mixed")
+    ms = [json.loads(paths.metrics_path(m, split).read_text())
+          for m in models if paths.metrics_path(m, split).exists()]
+    if not ms:
+        raise FileNotFoundError(f"no metrics JSONs found for split={split}")
+    fig_dir = paths.figures_dir()
+    fig_dir.mkdir(parents=True, exist_ok=True)
+    out_s = fig_dir / f"{split}_spectra_all.png"
+    plot_spectra(ms, out_s)
+    print(f"wrote {out_s}")
+    gen = [m for m in ms if m.get("rank_hist")]
+    if gen:
+        out_r = fig_dir / f"{split}_rank_hist.png"
+        plot_rank_hist(gen, out_r)
+        print(f"wrote {out_r}")
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--t1", action="store_true", help="T1 panel figure")
     p.add_argument("--t2", action="store_true", help="T2 member and spectra figures")
+    p.add_argument("--calibration", action="store_true", help="Rank histograms and all-model spectra")
+    p.add_argument("--split", default="val", choices=data.SPLITS)
     a = p.parse_args()
     if a.t1:
         t1_figure()
     if a.t2:
         t2_figure()
+    if a.calibration:
+        calibration_figures(a.split)
 
 
 if __name__ == "__main__":
