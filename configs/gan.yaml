@@ -6,3 +6,13 @@ checkpoint_every_min: 15
 budget_hours: 3
 select_best_by: val_crps
 n_members: 10
+collapse_samples: 4
+mean_l1_weight: 10.0
+batch_size: 8
+lr: 0.0002
+beta1: 0.0
+beta2: 0.9
+max_epochs: 30
+num_workers: 2
+predict_batch: 8
+critic_base_channels: 64
