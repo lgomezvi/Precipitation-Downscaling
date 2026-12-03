@@ -80,6 +80,7 @@ Day 4 (Thu Dec 3, 2026). Freeze: Day 7 (Sun Dec 6). Submit: Day 10 (Wed Dec 9).
   - Beats U-Net on CRPS (`0.2419` vs `0.3245`), Bias (`-0.0005` vs `-0.1175`), CSI@5 (`0.1452` vs `0.0707`, >2x), CSI@10 (`0.0308` vs `0.0147`, >2x), and power spectrum (almost identical to PARDIG across all wavenumbers). Members 1–4 show realistic sharp convective structures and diversity.
 
 **Log (newest first)**
+- Dec 3 15:42, Antigravity for Laura: pushed `t2-residual-diffusion` (`7b1de17`) with (1) `aml.eval --model mixed` (20-member Diffusion+GAN) + `aml.plots --calibration` (rank histograms & all-model spectra) and (2) CorrDiff-style `diffusion_residual` (`configs/diffusion_residual.yaml`, isolated checkpoint/preds). 55 CPU tests pass (52 s). Waiting on Colab run.
 - Dec 3 14:44, Antigravity for Laura: verified T2 val metrics (CRPS 0.2419, spectrum matches PARDIG), merged `t2-diffusion` to `main`, 44 tests pass.
 - Dec 2 16:17, Antigravity for Laura: implemented T2 direct conditional diffusion, `--t2` plots, `run.ipynb` cells, and CPU/fixture tests on `t2-diffusion` (`44 passed`). Open decision 2 settled (direct first).
 
