@@ -18,6 +18,7 @@ Examples:
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import argparse
 import json
 import re
@@ -92,6 +93,7 @@ def extract_month(
     keep_raw: bool = False,
     min_frames: int = radar.MIN_HOUR_FRAMES,
     era5_fetcher=None,
+    pre_downloaded_tar: Path | None = None,
 ) -> dict:
     """Download, extract, align with ERA5, save atomically, and delete raw .tar.gz for one month."""
     out_path = radar.month_path(ym)
@@ -107,22 +109,25 @@ def extract_month(
         )
 
     t0 = time.monotonic()
-    tar_path = Path(work_dir) / tar_name
-    size_mb = catalog[tar_name]["size"] / (1024 * 1024)
-    print(f"[{ym}] downloading {tar_name} ({size_mb:.1f} MB) ...")
+    tar_path = Path(pre_downloaded_tar) if pre_downloaded_tar is not None else (Path(work_dir) / tar_name)
     try:
-        radar.download_file(catalog[tar_name]["url"], tar_path)
-        dl_s = time.monotonic() - t0
-        print(f"[{ym}] downloaded in {dl_s:.1f}s; aggregating 10-min frames on native grid ...")
+        if pre_downloaded_tar is None:
+            size_mb = catalog[tar_name]["size"] / (1024 * 1024)
+            print(f"[{ym}] downloading {tar_name} ({size_mb:.1f} MB) ...", flush=True)
+            radar.download_file(catalog[tar_name]["url"], tar_path)
+            dl_s = time.monotonic() - t0
+            print(f"[{ym}] downloaded in {dl_s:.1f}s; aggregating 10-min frames on native grid ...", flush=True)
+        else:
+            print(f"[{ym}] using prefetched {tar_path.name}; aggregating 10-min frames on native grid ...", flush=True)
         Y, mask, t, n_frames = radar.aggregate_month_tarball(
             tar_path, spec, min_frames=min_frames
         )
     finally:
         if not keep_raw and tar_path.exists():
             tar_path.unlink()
-            print(f"[{ym}] deleted raw archive {tar_path.name}")
+            print(f"[{ym}] deleted raw archive {tar_path.name}", flush=True)
 
-    print(f"[{ym}] aggregated {len(t)} UTC hours; fetching & interpolating ARCO-ERA5 ...")
+    print(f"[{ym}] aggregated {len(t)} UTC hours; fetching & interpolating ARCO-ERA5 ...", flush=True)
     fetcher = era5_fetcher or radar.fetch_era5_for_hours
     X = fetcher(t, spec.lat, spec.lon)
 
@@ -133,11 +138,89 @@ def extract_month(
         f"[{ym}] saved {out_path.name} in {elapsed:.1f}s | "
         f"hours={verify['n_hours']} valid={verify['valid_frac']:.3f} "
         f"y_max={verify['y_max_mmh']:.1f} y_mean={verify['y_mean_valid_mmh']:.3f} "
-        f"x_mean={verify['x_mean_valid_mmh']:.3f} ok={verify['ok']}"
+        f"x_mean={verify['x_mean_valid_mmh']:.3f} ok={verify['ok']}",
+        flush=True,
     )
     if not verify["ok"]:
         raise RuntimeError(f"[{ym}] verification failed: {verify}")
     return {"month": ym, "skipped": False, "elapsed_s": round(elapsed, 1), "verify": verify}
+
+
+def extract_months(
+    months: list[str],
+    spec: radar.CropSpec,
+    catalog: dict[str, dict],
+    work_dir: Path,
+    overwrite: bool = False,
+    keep_raw: bool = False,
+    min_frames: int = radar.MIN_HOUR_FRAMES,
+    prefetch: bool = True,
+    era5_fetcher=None,
+) -> list[dict]:
+    """Extract multiple months, optionally prefetching the next tarball in a background thread."""
+    results: list[dict] = []
+    pending: list[str] = []
+    for ym in months:
+        out_path = radar.month_path(ym)
+        if out_path.exists() and not overwrite:
+            report = radar.verify_month_file(out_path)
+            print(f"[{ym}] skip (already saved): {report['n_hours']} h, valid={report['valid_frac']:.3f}", flush=True)
+            results.append({"month": ym, "skipped": True, "verify": report})
+        else:
+            pending.append(ym)
+
+    if not pending:
+        return results
+
+    if not prefetch or len(pending) == 1:
+        for ym in pending:
+            results.append(extract_month(
+                ym, spec, catalog, work_dir,
+                overwrite=overwrite, keep_raw=keep_raw,
+                min_frames=min_frames, era5_fetcher=era5_fetcher,
+            ))
+        return results
+
+    def _download(ym: str) -> Path:
+        tar_name = f"{ym}.tar.gz"
+        if tar_name not in catalog:
+            raise KeyError(
+                f"{tar_name} not found in Zenodo catalog (records {radar.ZENODO_PART1_ID} & {radar.ZENODO_PART2_ID})"
+            )
+        dst = Path(work_dir) / tar_name
+        size_mb = catalog[tar_name]["size"] / (1024 * 1024)
+        print(f"[{ym}] prefetching {tar_name} ({size_mb:.1f} MB) ...", flush=True)
+        t_dl = time.monotonic()
+        radar.download_file(catalog[tar_name]["url"], dst)
+        print(f"[{ym}] prefetched {tar_name} in {time.monotonic() - t_dl:.1f}s", flush=True)
+        return dst
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        cur_fut = pool.submit(_download, pending[0])
+        next_fut = None
+        try:
+            for i, ym in enumerate(pending):
+                tar_path = cur_fut.result()
+                if i + 1 < len(pending):
+                    next_fut = pool.submit(_download, pending[i + 1])
+                else:
+                    next_fut = None
+                results.append(extract_month(
+                    ym, spec, catalog, work_dir,
+                    overwrite=overwrite, keep_raw=keep_raw,
+                    min_frames=min_frames, era5_fetcher=era5_fetcher,
+                    pre_downloaded_tar=tar_path,
+                ))
+                cur_fut = next_fut
+        finally:
+            if not keep_raw and next_fut is not None and next_fut.done() and not next_fut.cancelled():
+                try:
+                    p = next_fut.result()
+                    if p.exists():
+                        p.unlink()
+                except Exception:
+                    pass
+    return results
 
 
 def inspect_zenodo() -> dict:
@@ -178,6 +261,8 @@ def main() -> None:
     p.add_argument("--grid-file", type=Path, default=None, help="Local path to Part 2 lat/lon grid file.")
     p.add_argument("--work-dir", type=Path, default=None, help="Temp dir for raw .tar.gz downloads.")
     p.add_argument("--keep-raw", action="store_true", help="Keep raw .tar.gz after extraction (debug only).")
+    p.add_argument("--no-prefetch", action="store_true",
+                   help="Disable background prefetching of the next month's tarball.")
     p.add_argument("--min-frames", type=int, default=radar.MIN_HOUR_FRAMES,
                    help="Minimum 10-min frames required per UTC hour (default: 6).")
     p.add_argument("--plot-alignment", action="store_true",
@@ -202,19 +287,19 @@ def main() -> None:
         if a.work_dir is not None:
             work_dir = Path(a.work_dir)
             work_dir.mkdir(parents=True, exist_ok=True)
-            for ym in months:
-                extract_month(
-                    ym, spec, catalog, work_dir,
-                    overwrite=a.overwrite, keep_raw=a.keep_raw, min_frames=a.min_frames,
-                )
+            extract_months(
+                months, spec, catalog, work_dir,
+                overwrite=a.overwrite, keep_raw=a.keep_raw,
+                min_frames=a.min_frames, prefetch=not a.no_prefetch,
+            )
         else:
             with tempfile.TemporaryDirectory(prefix="radar_t4_") as td:
                 work_dir = Path(td)
-                for ym in months:
-                    extract_month(
-                        ym, spec, catalog, work_dir,
-                        overwrite=a.overwrite, keep_raw=a.keep_raw, min_frames=a.min_frames,
-                    )
+                extract_months(
+                    months, spec, catalog, work_dir,
+                    overwrite=a.overwrite, keep_raw=a.keep_raw,
+                    min_frames=a.min_frames, prefetch=not a.no_prefetch,
+                )
 
     july_path = radar.month_path("202307")
     if july_path.exists() and (a.plot_alignment or "202307" in months):

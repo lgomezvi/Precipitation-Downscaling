@@ -92,6 +92,17 @@ def test_fill_masking_decode_and_block_average():
     cleaned = radar.mask_radar_fill_values(decoded)
     assert np.isnan(cleaned[0, 2]) and np.isnan(cleaned[0, 3])  # 999.9 > MAX_VALID_MMH
 
+    # Upstream RRBF-KMA double-packing: _FillValue=-999, scale_factor=0.1, raw -9900 & 11490 (= 114.9 mm/h)
+    rrbf_raw = np.array([[0, 10, 11490, -9900]], dtype=np.int16)
+    rrbf_dec = radar._decode_raw_array(
+        rrbf_raw, fill_val=-999, missing_val=None, scale_factor=0.1, add_offset=None,
+        fix_rrbf_double_pack=True,
+    )
+    assert rrbf_dec[0, 0] == pytest.approx(0.0)
+    assert rrbf_dec[0, 1] == pytest.approx(0.1)
+    assert rrbf_dec[0, 2] == pytest.approx(114.9)
+    assert np.isnan(rrbf_dec[0, 3])
+
     # 17 x 17 array trims to 16 x 16 -> 2 x 2 blocks of 8 x 8
     grid = np.full((17, 17), 4.0, dtype=np.float32)
     grid[:8, :8] = np.nan  # all invalid -> NaN cell
@@ -129,16 +140,40 @@ def test_orient_crop_and_fast_slice_matches_full_coarsen(tmp_path):
     np.testing.assert_allclose(spec2.lat, spec.lat)
     np.testing.assert_allclose(spec2.lon, spec.lon)
 
-    # Verify fast slice-then-coarsen matches full-grid coarsen-then-crop bit-for-bit
+    # Verify fast slice-then-coarsen AND raw_slices() match full-grid coarsen-then-crop bit-for-bit
     rng = np.random.default_rng(7)
     rr_bad = rng.uniform(0.0, 25.0, size=lat_bad.shape).astype(np.float32)
     rr_bad[10:25, 10:25] = -999.0  # fill values
 
     fast = radar.crop_and_coarsen_frame(rr_bad, spec, block=8)
+    rs, cs = spec.raw_slices()
+    raw_sliced = radar.apply_orientation(rr_bad[rs, cs], spec.transpose, spec.flip_y, spec.flip_x)
+    fast_raw = radar.block_average(radar.mask_radar_fill_values(raw_sliced), block=8)
     oriented = radar.apply_orientation(rr_bad, spec.transpose, spec.flip_y, spec.flip_x)
     full = radar.block_average(radar.mask_radar_fill_values(oriented), block=8)
     expected = full[spec.y0:spec.y1, spec.x0:spec.x1]
     np.testing.assert_allclose(fast, expected, rtol=0, atol=1e-6, equal_nan=True)
+    np.testing.assert_allclose(fast_raw, expected, rtol=0, atol=1e-6, equal_nan=True)
+
+
+def test_raw_slices_all_eight_orientations():
+    rng = np.random.default_rng(123)
+    base = rng.uniform(0, 10, size=(32, 40)).astype(np.float32)
+    for transpose in (False, True):
+        for flip_y in (False, True):
+            for flip_x in (False, True):
+                oriented = radar.apply_orientation(base, transpose, flip_y, flip_x)
+                spec = radar.CropSpec(
+                    native_shape=oriented.shape,
+                    grid4_shape=(oriented.shape[0] // 8, oriented.shape[1] // 8),
+                    y0=1, y1=3, x0=1, x1=3,
+                    transpose=transpose, flip_y=flip_y, flip_x=flip_x,
+                    lat=np.zeros((2, 2), np.float32), lon=np.zeros((2, 2), np.float32),
+                )
+                rs, cs = spec.raw_slices()
+                got = radar.apply_orientation(base[rs, cs], transpose, flip_y, flip_x)
+                want = oriented[spec.native_y_slice, spec.native_x_slice]
+                np.testing.assert_array_equal(got, want)
 
 
 def test_interpolate_era5_to_points_curved_grid():
@@ -208,10 +243,12 @@ def test_end_to_end_extract_delete_resume_alignment_and_gate(tmp_path, monkeypat
     ]
     with tarfile.open(tar_src, "w:gz") as tf:
         for member_name, mult in frame_times:
-            rr_i16 = np.round((storm * mult) * 10.0).astype(np.int16)
-            rr_i16[:64, :64] = -30000  # fill values outside radar range
+            # Mirror exact upstream RRBF-KMA double-packing: _FillValue=-999, scale_factor=0.1,
+            # actual raw values x100 (-9900 for no-data, multiples of 10 for 0.1 mm/h steps).
+            rr_i16 = (np.round((storm * mult) * 10.0) * 10.0).astype(np.int16)
+            rr_i16[:64, :64] = -9900  # fill values outside radar range
             nc_bytes = _write_nc3_bytes({
-                "RR": (rr_i16, {"_FillValue": np.int16(-30000), "scale_factor": np.float32(0.1)}),
+                "RR": (rr_i16, {"_FillValue": np.int16(-999), "scale_factor": np.float64(0.1)}),
             })
             info = tarfile.TarInfo(name=member_name)
             info.size = len(nc_bytes)
@@ -273,3 +310,14 @@ def test_end_to_end_extract_delete_resume_alignment_and_gate(tmp_path, monkeypat
     assert g_ok["gate_passed"] is True
     g_miss = radar.verify_gate(expected_months=["202307", "202308"])
     assert g_miss["gate_passed"] is False and g_miss["missing_months"] == ["202308"]
+
+    # Multi-month prefetch pipeline skips already-saved 202307 and extracts 202308 + 202309
+    catalog["202308.tar.gz"] = catalog["202307.tar.gz"]
+    catalog["202309.tar.gz"] = catalog["202307.tar.gz"]
+    multi = radar_extract.extract_months(
+        ["202307", "202308", "202309"], spec, catalog, work_dir,
+        prefetch=True, era5_fetcher=fake_era5,
+    )
+    assert [r["skipped"] for r in multi] == [True, False, False]
+    assert not list(work_dir.glob("*.tar.gz"))  # all raw archives cleaned up
+    assert radar.verify_gate(expected_months=["202307", "202308", "202309"])["gate_passed"] is True

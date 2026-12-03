@@ -122,6 +122,17 @@ class CropSpec:
     def native_x_slice(self) -> slice:
         return slice(self.x0 * BLOCK_SIZE, self.x1 * BLOCK_SIZE)
 
+    def raw_slices(self) -> tuple[slice, slice]:
+        """Return (row_slice, col_slice) in the un-oriented raw file coordinates."""
+        h, w = self.native_shape
+        ny0, ny1 = self.y0 * BLOCK_SIZE, self.y1 * BLOCK_SIZE
+        nx0, nx1 = self.x0 * BLOCK_SIZE, self.x1 * BLOCK_SIZE
+        iy0, iy1 = (h - ny1, h - ny0) if self.flip_y else (ny0, ny1)
+        ix0, ix1 = (w - nx1, w - nx0) if self.flip_x else (nx0, nx1)
+        if self.transpose:
+            return slice(ix0, ix1), slice(iy0, iy1)
+        return slice(iy0, iy1), slice(ix0, ix1)
+
 
 def orient_grid(lat: np.ndarray, lon: np.ndarray) -> tuple[np.ndarray, np.ndarray, bool, bool, bool]:
     """Ensure lat increases along axis 0 (south->north) and lon along axis 1 (west->east).
@@ -350,7 +361,36 @@ def _attr_scalar(attrs, key: str):
     return arr.flat[0].item()
 
 
-def _decode_raw_array(raw: np.ndarray, fill_val, missing_val, scale_factor, add_offset) -> np.ndarray:
+def _slice_2d_var(var, raw_slices: tuple[slice, slice] | None) -> np.ndarray:
+    """Read a 2D (or leading-singleton 3D) variable, optionally slicing its last 2 axes."""
+    if raw_slices is None:
+        return np.squeeze(np.asarray(var[:]))
+    rs, cs = raw_slices
+    ndim = len(var.shape)
+    if ndim == 2:
+        return np.asarray(var[rs, cs])
+    idx = (0,) * (ndim - 2) + (rs, cs)
+    return np.squeeze(np.asarray(var[idx]))
+
+
+def _is_rrbf_double_packed(raw_arr: np.ndarray, fill_val, scale_factor) -> bool:
+    """Detect upstream RRBF-KMA double-packing (int16 with scale_factor=0.1 packed x100).
+
+    Verified on Zenodo Part 1 (201606) and Part 2 (202307): headers carry _FillValue=-999
+    and scale_factor=0.1, while raw int16 values hold -9900 for no-data (-99.0 x 100) and
+    multiples of 10 for 0.1 mm/h rain rates (e.g. 11490 = 114.9 mm/h).
+    """
+    if not np.issubdtype(raw_arr.dtype, np.integer):
+        return False
+    if scale_factor is None or not np.isclose(float(scale_factor), 0.1, rtol=0.0, atol=1e-6):
+        return False
+    if fill_val is not None and int(fill_val) == -999:
+        return True
+    return bool((raw_arr == -9900).any())
+
+
+def _decode_raw_array(raw: np.ndarray, fill_val, missing_val, scale_factor, add_offset,
+                      fix_rrbf_double_pack: bool = False) -> np.ndarray:
     """Mask raw fill values BEFORE applying scale_factor and add_offset."""
     raw_arr = np.asarray(raw)
     mask = np.zeros(raw_arr.shape, dtype=bool)
@@ -365,16 +405,26 @@ def _decode_raw_array(raw: np.ndarray, fill_val, missing_val, scale_factor, add_
         else:
             mask |= (raw_arr == fv)
 
+    eff_scale = scale_factor
+    if fix_rrbf_double_pack and _is_rrbf_double_packed(raw_arr, fill_val, scale_factor):
+        mask |= (raw_arr == -9900)
+        eff_scale = float(scale_factor) * 0.1  # 0.1 -> 0.01 (true mm/h)
+
     out = raw_arr.astype(np.float32)
-    if scale_factor is not None:
-        out = out * np.float32(scale_factor)
+    if eff_scale is not None:
+        out = out * np.float32(eff_scale)
     if add_offset is not None:
         out = out + np.float32(add_offset)
     out[mask] = np.nan
     return out
 
 
-def _read_nc_with_netcdf4(source: Path | bytes, var_sets: tuple[tuple[str, ...], ...]) -> list[np.ndarray]:
+def _read_nc_with_netcdf4(
+    source: Path | bytes,
+    var_sets: tuple[tuple[str, ...], ...],
+    raw_slices: tuple[slice, slice] | None = None,
+    fix_rrbf_double_pack: bool = False,
+) -> list[np.ndarray]:
     import netCDF4
 
     if isinstance(source, (bytes, bytearray)):
@@ -386,19 +436,29 @@ def _read_nc_with_netcdf4(source: Path | bytes, var_sets: tuple[tuple[str, ...],
         for cands in var_sets:
             name = _pick_var(ds.variables.keys(), cands)
             v = ds.variables[name]
-            v.set_auto_maskandscale(True)
-            arr = v[:]
-            if np.ma.isMaskedArray(arr):
-                arr = np.ma.filled(arr.astype(np.float32), np.nan)
-            else:
-                arr = np.asarray(arr, dtype=np.float32)
+            v.set_auto_maskandscale(False)
+            attrs = {k: getattr(v, k) for k in v.ncattrs()}
+            raw = _slice_2d_var(v, raw_slices)
+            arr = _decode_raw_array(
+                raw,
+                _attr_scalar(attrs, "_FillValue"),
+                _attr_scalar(attrs, "missing_value"),
+                _attr_scalar(attrs, "scale_factor"),
+                _attr_scalar(attrs, "add_offset"),
+                fix_rrbf_double_pack=fix_rrbf_double_pack,
+            )
             out.append(np.squeeze(arr))
         return out
     finally:
         ds.close()
 
 
-def _read_nc_with_h5py(source: Path | bytes, var_sets: tuple[tuple[str, ...], ...]) -> list[np.ndarray]:
+def _read_nc_with_h5py(
+    source: Path | bytes,
+    var_sets: tuple[tuple[str, ...], ...],
+    raw_slices: tuple[slice, slice] | None = None,
+    fix_rrbf_double_pack: bool = False,
+) -> list[np.ndarray]:
     import h5py
 
     fh = io.BytesIO(source) if isinstance(source, (bytes, bytearray)) else str(source)
@@ -409,18 +469,25 @@ def _read_nc_with_h5py(source: Path | bytes, var_sets: tuple[tuple[str, ...], ..
             name = _pick_var(keys, cands)
             dset = f[name]
             attrs = dset.attrs
+            raw = _slice_2d_var(dset, raw_slices)
             arr = _decode_raw_array(
-                dset[...],
+                raw,
                 _attr_scalar(attrs, "_FillValue"),
                 _attr_scalar(attrs, "missing_value"),
                 _attr_scalar(attrs, "scale_factor"),
                 _attr_scalar(attrs, "add_offset"),
+                fix_rrbf_double_pack=fix_rrbf_double_pack,
             )
             out.append(np.squeeze(arr))
         return out
 
 
-def _read_nc_with_scipy(source: Path | bytes, var_sets: tuple[tuple[str, ...], ...]) -> list[np.ndarray]:
+def _read_nc_with_scipy(
+    source: Path | bytes,
+    var_sets: tuple[tuple[str, ...], ...],
+    raw_slices: tuple[slice, slice] | None = None,
+    fix_rrbf_double_pack: bool = False,
+) -> list[np.ndarray]:
     from scipy.io import netcdf_file
 
     fh = io.BytesIO(source) if isinstance(source, (bytes, bytearray)) else str(source)
@@ -430,18 +497,25 @@ def _read_nc_with_scipy(source: Path | bytes, var_sets: tuple[tuple[str, ...], .
             name = _pick_var(f.variables.keys(), cands)
             v = f.variables[name]
             attrs = v._attributes
+            raw = _slice_2d_var(v.data, raw_slices).copy()
             arr = _decode_raw_array(
-                v.data.copy(),
+                raw,
                 _attr_scalar(attrs, "_FillValue"),
                 _attr_scalar(attrs, "missing_value"),
                 _attr_scalar(attrs, "scale_factor"),
                 _attr_scalar(attrs, "add_offset"),
+                fix_rrbf_double_pack=fix_rrbf_double_pack,
             )
             out.append(np.squeeze(arr))
         return out
 
 
-def read_nc_arrays(source: Path | bytes, *var_candidate_sets: tuple[str, ...]) -> list[np.ndarray]:
+def read_nc_arrays(
+    source: Path | bytes,
+    *var_candidate_sets: tuple[str, ...],
+    raw_slices: tuple[slice, slice] | None = None,
+    fix_rrbf_double_pack: bool = False,
+) -> list[np.ndarray]:
     """Read one or more 2D variables from a NetCDF3/NetCDF4 file or raw bytes.
 
     Tries netCDF4 -> h5py -> scipy.io.netcdf_file so it works both in Colab (NetCDF4/HDF5)
@@ -454,7 +528,10 @@ def read_nc_arrays(source: Path | bytes, *var_candidate_sets: tuple[str, ...]) -
         ("scipy", _read_nc_with_scipy),
     ):
         try:
-            return reader(source, var_candidate_sets)
+            return reader(
+                source, var_candidate_sets,
+                raw_slices=raw_slices, fix_rrbf_double_pack=fix_rrbf_double_pack,
+            )
         except ImportError as exc:
             errors.append(f"{name}: not installed ({exc})")
         except KeyError:
@@ -467,9 +544,12 @@ def read_nc_arrays(source: Path | bytes, *var_candidate_sets: tuple[str, ...]) -
     )
 
 
-def read_rr_frame(source: Path | bytes) -> np.ndarray:
+def read_rr_frame(source: Path | bytes,
+                  raw_slices: tuple[slice, slice] | None = None) -> np.ndarray:
     """Read variable `RR` (mm/h) from one 10-minute NetCDF file/bytes, masking fill values."""
-    (rr,) = read_nc_arrays(source, _RR_CANDIDATES)
+    (rr,) = read_nc_arrays(
+        source, _RR_CANDIDATES, raw_slices=raw_slices, fix_rrbf_double_pack=True
+    )
     return mask_radar_fill_values(rr)
 
 
@@ -620,6 +700,8 @@ def aggregate_month_tarball(
     - n_frames: (N,) uint8, number of 10-min frames averaged into each hour
     """
     crop_h, crop_w = spec.lat.shape
+    raw_slices = spec.raw_slices()
+    expected_sub_shape = (crop_h * block, crop_w * block)
     sums: dict[np.datetime64, np.ndarray] = {}
     counts: dict[np.datetime64, np.ndarray] = {}
     frame_counts: dict[np.datetime64, int] = {}
@@ -638,10 +720,13 @@ def aggregate_month_tarball(
             if fh is None:
                 continue
             raw_bytes = fh.read()
-            rr_native = read_rr_frame(raw_bytes)
-            rr4 = crop_and_coarsen_frame(
-                rr_native, spec, block=block, min_valid_frac=min_block_valid_frac
-            )
+            rr_sub = read_rr_frame(raw_bytes, raw_slices=raw_slices)
+            rr_oriented = apply_orientation(rr_sub, spec.transpose, spec.flip_y, spec.flip_x)
+            if rr_oriented.shape != expected_sub_shape:
+                raise ValueError(
+                    f"Cropped RR shape {rr_oriented.shape} != expected {expected_sub_shape}"
+                )
+            rr4 = block_average(rr_oriented, block=block, min_valid_frac=min_block_valid_frac)
 
             valid = np.isfinite(rr4)
             if t_hour not in sums:
