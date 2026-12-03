@@ -29,7 +29,7 @@ Day 4 (Thu Dec 3, 2026). Freeze: Day 7 (Sun Dec 6). Submit: Day 10 (Wed Dec 9).
 | T0 Scaffold | Laura | `main` | done | Antigravity for Laura, Dec 1 19:40 | none |
 | T1 Baseline | Laura | `t1-baseline` | done | Antigravity for Laura, Dec 2 15:21 | Merged to `main`. Bar for T2/T3: val CRPS < 0.3245 mm/h |
 | T2 Diffusion | Laura | `t2-diffusion` | done | Antigravity for Laura, Dec 3 14:44 | Merged to `main` (val CRPS 0.2419 < U-Net MAE 0.3245, spectrum matches PARDIG). Optional: CorrDiff residual if time allows |
-| T3 GAN | Matheo | `t3-gan` | not started | none | Can start: branch from `main`, use `UNetBackbone(noise_inject=True)` |
+| T3 GAN | Matheo | `t3-gan` | done | Antigravity for Laura (verifying Matheo's branch), Dec 3 15:15 | Merged to `main` (val CRPS 0.2575 < U-Net MAE 0.3245, wet spread 1.06 mm/h) |
 | T4 Radar | Ahmed | `t4-radar` | not started | none | `scripts/radar_extract.py`; gate end of Day 3 |
 | T5 Terrain | Ahmed | `t5-terrain` | not started | none | Ready to start (T1 U-Net is on `main`) |
 | T6 Flood case | Matheo | `t6-flood` | not started | none | Day 8 |
@@ -85,14 +85,16 @@ Day 4 (Thu Dec 3, 2026). Freeze: Day 7 (Sun Dec 6). Submit: Day 10 (Wed Dec 9).
 
 ## T3 GAN
 
-- **Status:** not started
-- **Last touched:** none
-- **Where it stands:** Stub only.
-- **Next step:** wait for the T1 shared pieces on `main`, then branch `t3-gan`.
-- **Colab results:** none yet.
+- **Status:** done
+- **Last touched:** Antigravity (agent) for Laura (verifying Matheo's `t3-gan`), Thu Dec 3 15:15
+- **Where it stands:** Merged to `main`. Conditional GAN implemented in `src/aml/gan.py`, `configs/gan.yaml`, and `tests/test_gan.py` (`UNetBackbone(noise_inject=True)`, PatchGAN critic with spectral norm, hinge loss, 4-sample mean-L1 collapse guard, `last.pt` resume, `best.pt` by val CRPS). Trained 24 epochs / 180 min in Colab (resumed from `last.pt` at epoch 18); best checkpoint at epoch 4. Both "Done when" criteria pass: val CRPS (`0.2575`) < U-Net val MAE (`0.3245`), and wet member spread (`1.0601 mm/h` at best epoch) >> `0.05 mm/h`. 49 CPU tests pass on `main`.
+- **Next step:** none (passed ahead of Day 5 kill rule). Team needs open decision 3 (reporting equal weight vs focus on one vs mixed 20-member ensemble) by Day 7 since both T2 and T3 passed.
+- **Colab results:** (`val`, `n_hours = 1000`, `M = 10`, all = wet, best at epoch 4):
+  - **GAN:** RMSE `1.5329`, MAE `0.3812`, Bias `-0.0103`, **CRPS `0.2575`**, CSI@1 `0.4144`, **CSI@5 `0.1269`**, **CSI@10 `0.0308`**, wet member spread `1.0601 mm/h`.
+  - Beats U-Net on CRPS (`0.2575` vs `0.3245`, -20.6%), Bias (`-0.0103` vs `-0.1175`), CSI@5 (`0.1269` vs `0.0707`), and CSI@10 (`0.0308` vs `0.0147`). Members 1–4 show sharp, diverse rainfall structures.
 
 **Log (newest first)**
-- (empty)
+- Dec 3 15:15, Antigravity for Laura: verified `origin/t3-gan` (`7b39137`) spec + Colab metrics (val CRPS 0.2575, wet spread 1.0601 mm/h), merged cleanly to `main`, 49 tests pass.
 
 ## T4 Radar
 
