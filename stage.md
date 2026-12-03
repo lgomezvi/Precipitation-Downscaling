@@ -31,7 +31,7 @@ Day 4 (Thu Dec 3, 2026). Freeze: Day 7 (Sun Dec 6). Submit: Day 10 (Wed Dec 9).
 | T2 Diffusion | Laura | `t2-diffusion` | done | Antigravity for Laura, Dec 3 14:44 | Merged to `main` (val CRPS 0.2419 < U-Net MAE 0.3245, spectrum matches PARDIG). Optional: CorrDiff residual if time allows |
 | T3 GAN | Matheo | `t3-gan` | done | Antigravity for Laura (verifying Matheo's branch), Dec 3 15:15 | Merged to `main` (val CRPS 0.2575 < U-Net MAE 0.3245, wet spread 1.06 mm/h) |
 | T4 Radar | Ahmed | `t4-radar` | not started | none | `scripts/radar_extract.py`; gate end of Day 3 |
-| T5 Terrain | Ahmed | `t5-terrain` | not started | none | Ready to start (T1 U-Net is on `main`) |
+| T5 Terrain | Ahmed | `t5-terrain` | done | Antigravity for Laura (verifying Ahmed's branch), Dec 3 15:25 | Merged to `main`. Terrain did not beat plain U-Net (MAE 0.3252 vs 0.3245) -> not added to T2 |
 | T6 Flood case | Matheo | `t6-flood` | not started | none | Day 8 |
 | T7 Deliverables | All | `t7-final` | not started | none | Days 9-10 |
 
@@ -109,12 +109,16 @@ Day 4 (Thu Dec 3, 2026). Freeze: Day 7 (Sun Dec 6). Submit: Day 10 (Wed Dec 9).
 
 ## T5 Terrain
 
-- **Status:** not started
-- **Last touched:** none
-- **Next step:** after the T1 U-Net is on `main`.
+- **Status:** done
+- **Last touched:** Antigravity (agent) for Laura (verifying Ahmed's `t5-terrain`), Thu Dec 3 15:25
+- **Where it stands:** Merged to `main` (`2489fbb`). Extracted ARCO-ERA5 `geopotential_at_surface / 9.81` and `land_sea_mask` to `static/{elev,lsm}.npy` (visually verified south-to-north over Korea), added optional 3-channel terrain mode to `src/aml/unet.py` (`configs/unet_terrain.yaml`), and scored on 2022 `val`. Unified `notebooks/run.ipynb` on `main` to include T1, T2, T3, and T5 cells. 53 CPU tests pass on `main`.
+- **Next step:** none. Per CLAUDE.md T5 rule ("Add to T2 only if it wins on val"), terrain is **not** added to T2; report as a clean ablation row in the slides.
+- **Colab results:** (`val`, `n_hours = 1000`, all = wet):
+  - **U-Net + terrain:** RMSE `1.5102`, MAE `0.3252`, Bias `-0.1389`, CRPS `0.3252`, CSI@1 `0.4087`, CSI@5 `0.0655`, CSI@10 `0.0149`.
+  - **vs plain U-Net:** RMSE `1.4953`, MAE `0.3245`, Bias `-0.1175`, CSI@1 `0.4284`, CSI@5 `0.0707`, CSI@10 `0.0147`. Plain U-Net wins on RMSE, MAE, Bias, CSI@1, and CSI@5.
 
 **Log (newest first)**
-- (empty)
+- Dec 3 15:25, Antigravity for Laura: verified Ahmed's `origin/t5-terrain` (`a23b6d9`) + Colab metrics, merged to `main`, unified `notebooks/run.ipynb` with T1/T2/T3/T5 cells, 53 tests pass.
 
 ## T6 Flood case study
 
