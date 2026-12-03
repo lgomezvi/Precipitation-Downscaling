@@ -22,13 +22,13 @@
 
 ## Board
 
-Day 3 (Wed Dec 2, 2026). Freeze: Day 7 (Sun Dec 6). Submit: Day 10 (Wed Dec 9).
+Day 4 (Thu Dec 3, 2026). Freeze: Day 7 (Sun Dec 6). Submit: Day 10 (Wed Dec 9).
 
 | Ticket | Owner | Branch | Status | Last touched (who, when) | Next step |
 | --- | --- | --- | --- | --- | --- |
 | T0 Scaffold | Laura | `main` | done | Antigravity for Laura, Dec 1 19:40 | none |
 | T1 Baseline | Laura | `t1-baseline` | done | Antigravity for Laura, Dec 2 15:21 | Merged to `main`. Bar for T2/T3: val CRPS < 0.3245 mm/h |
-| T2 Diffusion | Laura | `t2-diffusion` | waiting on Colab run | Antigravity for Laura, Dec 2 16:17 | Laura runs T2 cells in `notebooks/run.ipynb`, pastes JSON & figures back |
+| T2 Diffusion | Laura | `t2-diffusion` | done | Antigravity for Laura, Dec 3 14:44 | Merged to `main` (val CRPS 0.2419 < U-Net MAE 0.3245, spectrum matches PARDIG). Optional: CorrDiff residual if time allows |
 | T3 GAN | Matheo | `t3-gan` | not started | none | Can start: branch from `main`, use `UNetBackbone(noise_inject=True)` |
 | T4 Radar | Ahmed | `t4-radar` | not started | none | `scripts/radar_extract.py`; gate end of Day 3 |
 | T5 Terrain | Ahmed | `t5-terrain` | not started | none | Ready to start (T1 U-Net is on `main`) |
@@ -71,13 +71,16 @@ Day 3 (Wed Dec 2, 2026). Freeze: Day 7 (Sun Dec 6). Submit: Day 10 (Wed Dec 9).
 
 ## T2 Diffusion
 
-- **Status:** waiting on Colab run
-- **Last touched:** Antigravity (agent) for Laura, Wed Dec 2 16:17
-- **Where it stands:** Open decision 2 settled: direct conditional diffusion first (CorrDiff residual as Day 5 fallback if needed). Implemented on `t2-diffusion`: `src/aml/diffusion.py` (cosine schedule, 1000 steps, v-prediction, ERA5 concatenated to noisy target in `[-1, 1]`, EMA 0.999, DDIM 50-step sampling, atomic `last.pt` save every 15 min + each epoch, `best.pt` by val CRPS on `eval_idx_val`), `configs/diffusion.yaml`, `plots.py --t2` (4 members vs PARDIG + spectra), `notebooks/run.ipynb` updated. 44 CPU tests pass in 43 s.
-- **Next step:** Laura runs in Colab on branch `t2-diffusion` (T4 GPU): `aml.diffusion`, `aml.eval --model diffusion --split val`, `aml.plots --t2`. Paste val metrics JSON and figures. Done when val CRPS < `0.3245 mm/h` (U-Net MAE) and power spectrum beats U-Net.
-- **Colab results:** none yet.
+- **Status:** done
+- **Last touched:** Antigravity (agent) for Laura, Thu Dec 3 14:44
+- **Where it stands:** Merged to `main` (`b48ae6d`). Direct conditional diffusion trained, sampled (`M=10`, DDIM 50 steps), and scored on 2022 (`val`, 1,000 wet hours). Both "Done when" criteria pass decisively: val CRPS (`0.2419`) beats U-Net val MAE (`0.3245`) by 25.4%, and the power spectrum tracks PARDIG closely across all wavenumbers 1–32. 44 CPU tests pass on `main`.
+- **Next step:** none required (must-ship model passed). Optional if time allows before Day 7 freeze: try CorrDiff residual diffusion (`Y - unet(X)`), or move on to help with T3–T7.
+- **Colab results:** (`val`, `n_hours = 1000`, `M = 10`, all = wet):
+  - **Diffusion:** RMSE `1.5119`, MAE `0.3821`, Bias `-0.0005`, **CRPS `0.2419`**, CSI@1 `0.4226`, **CSI@5 `0.1452`**, **CSI@10 `0.0308`**.
+  - Beats U-Net on CRPS (`0.2419` vs `0.3245`), Bias (`-0.0005` vs `-0.1175`), CSI@5 (`0.1452` vs `0.0707`, >2x), CSI@10 (`0.0308` vs `0.0147`, >2x), and power spectrum (almost identical to PARDIG across all wavenumbers). Members 1–4 show realistic sharp convective structures and diversity.
 
 **Log (newest first)**
+- Dec 3 14:44, Antigravity for Laura: verified T2 val metrics (CRPS 0.2419, spectrum matches PARDIG), merged `t2-diffusion` to `main`, 44 tests pass.
 - Dec 2 16:17, Antigravity for Laura: implemented T2 direct conditional diffusion, `--t2` plots, `run.ipynb` cells, and CPU/fixture tests on `t2-diffusion` (`44 passed`). Open decision 2 settled (direct first).
 
 ## T3 GAN
