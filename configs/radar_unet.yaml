@@ -1,0 +1,15 @@
+# T4 4 km Masked U-Net baseline (128 x 128 RRBF-KMA radar).
+model: radar_unet
+kind: unet
+seed: 42
+amp: true
+checkpoint_every_min: 15
+budget_hours: 1.0
+select_best_by: val_mae
+batch_size: 16
+lr: 0.0002
+weight_decay: 0.0001
+max_epochs: 25
+num_workers: 2
+predict_batch: 64
+subset_frac: 1.0

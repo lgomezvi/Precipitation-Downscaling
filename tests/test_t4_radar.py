@@ -3,14 +3,16 @@ from __future__ import annotations
 
 import importlib.util
 import io
+import json
 import tarfile
 from pathlib import Path
 
 import numpy as np
 import pytest
 from scipy.io import netcdf_file
+import torch
 
-from aml import paths, radar
+from aml import metrics, paths, radar, radar_train
 
 _spec_re = importlib.util.spec_from_file_location("radar_extract", paths.REPO / "scripts" / "radar_extract.py")
 radar_extract = importlib.util.module_from_spec(_spec_re)
@@ -321,3 +323,141 @@ def test_end_to_end_extract_delete_resume_alignment_and_gate(tmp_path, monkeypat
     assert [r["skipped"] for r in multi] == [True, False, False]
     assert not list(work_dir.glob("*.tar.gz"))  # all raw archives cleaned up
     assert radar.verify_gate(expected_months=["202307", "202308", "202309"])["gate_passed"] is True
+
+
+# ----------------------------------------------------------- Phase 2 tests
+
+def test_radar_transforms_and_masked_metrics_parity():
+    vals = np.array([0.0, 0.5, 12.3, 75.0, 145.0], dtype=np.float32)
+    z = radar.to_model_space(vals)
+    assert z.min() >= 0.0 and z.max() <= 1.0
+    np.testing.assert_allclose(radar.from_model_space(z), vals, atol=1e-4)
+    zt = radar.to_model_space(torch.from_numpy(vals))
+    torch.testing.assert_close(radar.from_model_space(zt), torch.from_numpy(vals), atol=1e-4, rtol=1e-4)
+
+    # Full-True mask matches unmasked aml.metrics identically
+    rng = np.random.default_rng(42)
+    truth = rng.gamma(0.4, 3.0, size=(6, 16, 16)).astype(np.float32)
+    pred = np.clip(truth[:, None] + rng.normal(0.0, 1.0, size=(6, 4, 16, 16)), 0.0, None).astype(np.float32)
+    all_true = np.ones_like(truth, dtype=bool)
+
+    got = radar.masked_summary(pred, truth, all_true, chunk=2)
+    ref = metrics.summary(pred, truth)
+    for k in ref:
+        if np.isnan(ref[k]):
+            assert np.isnan(got[k])
+        else:
+            assert got[k] == pytest.approx(ref[k], rel=1e-5, abs=1e-5)
+
+    rh_got = radar.masked_rank_hist(pred, truth, all_true, seed=42, chunk=2)
+    assert rh_got.shape == (5,) and rh_got.sum() == pytest.approx(1.0)
+
+    # Masked-out pixels with extreme garbage must be ignored completely by metrics and masked_mse
+    mask = np.ones_like(truth, dtype=bool)
+    mask[:, :4, :4] = False
+    pred_dirty, truth_dirty = pred.copy(), truth.copy()
+    pred_dirty[:, :, :4, :4] = 9999.0
+    truth_dirty[:, :4, :4] = 0.0
+    s_clean = radar.masked_summary(pred, truth, mask, chunk=3)
+    s_dirty = radar.masked_summary(pred_dirty, truth_dirty, mask, chunk=3)
+    for k in s_clean:
+        if not np.isnan(s_clean[k]):
+            assert s_dirty[k] == pytest.approx(s_clean[k], rel=1e-6, abs=1e-6)
+
+    p_t = torch.tensor([[[[1.0, 100.0]]]], requires_grad=True)
+    y_t = torch.tensor([[[[3.0, 0.0]]]])
+    m_t = torch.tensor([[[[1.0, 0.0]]]])
+    loss = radar_train.masked_mse(p_t, y_t, m_t)
+    assert loss.item() == pytest.approx(4.0)
+    loss.backward()
+    assert p_t.grad[0, 0, 0, 1].item() == 0.0  # zero gradient on masked-out pixel
+
+
+def test_phase2_splits_train_resume_eval_and_plots(tmp_path, monkeypatch):
+    monkeypatch.setenv("AML_ROOT", str(tmp_path))
+
+    # Build tiny synthetic monthly radar files (2021 train, 2022 val, 2023 test) at 32 x 32 for fast CPU test
+    rng = np.random.default_rng(42)
+    h = w = 32
+    lat, lon = _synthetic_lcc_grid(h, w)
+    dummy_spec = radar.CropSpec(
+        native_shape=(h * 8, w * 8), grid4_shape=(h, w),
+        y0=0, y1=h, x0=0, x1=w,
+        transpose=False, flip_y=False, flip_x=False,
+        lat=lat.astype(np.float32), lon=lon.astype(np.float32),
+    )
+
+    for ym, start_iso in (("202107", "2021-07-15T00:00"),
+                          ("202207", "2022-07-15T00:00"),
+                          ("202307", "2023-07-15T00:00")):
+        n = 6
+        X = rng.gamma(0.5, 2.0, size=(n, h, w)).astype(np.float32)
+        Y = np.clip(X * 1.4 + rng.gamma(0.3, 1.5, size=(n, h, w)), 0.0, 120.0).astype(np.float32)
+        M = np.ones((n, h, w), dtype=bool)
+        M[:, :2, :2] = False
+        Y[~M] = 0.0
+        t = np.datetime64(start_iso, "ns") + np.arange(n) * np.timedelta64(1, "h")
+        radar.save_month_npz(ym, X, Y, M, t, dummy_spec, np.full(n, 6, dtype=np.uint8))
+
+    rep = radar.build_radar_splits()
+    assert not paths.data_dir().exists()  # never touches T1's data/
+    assert rep["train"]["n_hours"] == 6 and rep["val"]["n_hours"] == 6 and rep["test"]["n_hours"] == 6
+    with pytest.raises(PermissionError):
+        radar.load_radar_split("test")
+    Xt, _, _, _ = radar.load_radar_split("test", allow_test=True)
+    assert Xt.shape == (6, h, w)
+
+    # 1. Bilinear ERA5 floor on 4 km radar
+    rb = radar_train.evaluate_radar("radar_bilinear", "val")
+    assert rb["model"] == "radar_bilinear" and rb["n_members"] == 1
+    assert rb["all"]["crps"] == pytest.approx(rb["all"]["mae"], rel=1e-5)
+    json.dumps(rb, allow_nan=False)
+
+    # 2. Masked U-Net train -> resume -> predict -> eval
+    cfg_u = radar_train.load_config(
+        "configs/radar_unet.yaml",
+        batch_size=2, num_workers=0, max_epochs=1, max_steps=1, amp=False, predict_batch=4,
+    )
+    su1 = radar_train.train(cfg_u)
+    ck_u = paths.checkpoint_dir("radar_unet")
+    assert (ck_u / "last.pt").exists() and (ck_u / "best.pt").exists() and su1["epoch"] == 1
+    su2 = radar_train.train({**cfg_u, "max_epochs": 2, "max_steps": 2})
+    assert su2["epoch"] == 2 and len(su2["history"]) == 2
+    pu = radar_train.write_preds(cfg_u, "val")
+    assert pu.shape == (6, 1, h, w) and float(pu.min()) >= 0.0
+    ru = radar_train.evaluate_radar("radar_unet", "val")
+    assert ru["model"] == "radar_unet" and ru["checkpoint"] == "checkpoints/radar_unet/best.pt"
+    assert ru["all"]["crps"] == pytest.approx(ru["all"]["mae"], rel=1e-5)
+    json.dumps(ru, allow_nan=False)
+
+    # 3. Masked Diffusion train -> resume -> predict -> eval
+    cfg_d = radar_train.load_config(
+        "configs/radar_diffusion.yaml",
+        batch_size=2, num_workers=0, max_epochs=1, max_steps=1, amp=False, predict_batch=6,
+        timesteps=20, ddim_steps=2, n_members=3, eval_every=1, val_eval_hours=4,
+    )
+    sd1 = radar_train.train(cfg_d)
+    ck_d = paths.checkpoint_dir("radar_diffusion")
+    assert (ck_d / "last.pt").exists() and (ck_d / "best.pt").exists() and sd1["epoch"] == 1
+    sd2 = radar_train.train({**cfg_d, "max_epochs": 2, "max_steps": 2})
+    assert sd2["epoch"] == 2 and len(sd2["history"]) == 2
+    pd_arr = radar_train.write_preds(cfg_d, "val")
+    assert pd_arr.shape == (6, 3, h, w) and float(pd_arr.min()) >= 0.0
+    assert float(pd_arr.std(axis=1).mean()) > 0.0  # stochastic ensemble diversity
+    rd = radar_train.evaluate_radar("radar_diffusion", "val")
+    assert rd["model"] == "radar_diffusion" and rd["n_members"] == 3
+    assert len(rd["rank_hist"]) == 4 and sum(rd["rank_hist"]) == pytest.approx(1.0)
+    json.dumps(rd, allow_nan=False)
+
+    # 4. Verify contract predict() works at full 128 x 128 radar resolution on both models
+    m_u, _ = radar_train.load_best("radar_unet")
+    m_d, _ = radar_train.load_best("radar_diffusion")
+    x128 = np.zeros((1, 128, 128), dtype=np.float32)
+    assert radar_train.predict(m_u, x128, n_members=1).shape == (1, 1, 128, 128)
+    assert radar_train.predict(m_d, x128, n_members=2, ddim_steps=2, timesteps=20, seed=42).shape == (1, 2, 128, 128)
+
+    # 5. Comparison figures (panels + spectra)
+    f_panels = radar_train.plot_radar_panels("val")
+    f_spec = radar_train.plot_radar_spectra("val")
+    assert f_panels.exists() and f_panels.stat().st_size > 5_000
+    assert f_spec.exists() and f_spec.stat().st_size > 5_000

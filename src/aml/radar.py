@@ -22,8 +22,10 @@ from __future__ import annotations
 import http.client
 import io
 import json
+import math
 import os
 import re
+import subprocess
 import tarfile
 import tempfile
 import time
@@ -60,6 +62,8 @@ MIN_HOUR_FRAMES = 6  # six 10-min frames per complete UTC hour
 MIN_PIXEL_VALID_FRAMES = 4  # require >= 4 valid frames per pixel within an hour
 ERA5_PAD_DEG = 0.75
 ALIGN_TIME_UTC = np.datetime64("2023-07-15T00:00", "ns")
+RADAR_MAX_MMH = 150.0  # 4 km radar extremes reach ~150 mm/h (unlike PARDIG's 75 mm/h cap)
+RADAR_LOG_MAX = float(np.log1p(RADAR_MAX_MMH))
 
 _TS_RE = re.compile(r"(\d{12})\.nc4?$")
 _RR_CANDIDATES = ("RR", "rr", "rain_rate", "rainfall", "precip", "precipitation")
@@ -99,6 +103,23 @@ def catalog_cache_path() -> Path:
 
 def alignment_figure_path() -> Path:
     return paths.figures_dir() / "t4_radar_alignment.png"
+
+
+def splits_dir() -> Path:
+    return radar_dir() / "splits"
+
+
+def split_file(kind: str, split: str) -> Path:
+    """kind in {'X', 'Y', 'M', 't'}, split in {'train', 'val', 'test'}."""
+    return splits_dir() / f"{kind}_{split}.npy"
+
+
+def idx_train_path() -> Path:
+    return splits_dir() / "idx_train.npy"
+
+
+def eval_idx_path(split: str) -> Path:
+    return splits_dir() / f"eval_idx_{split}.npy"
 
 
 # ------------------------------------------------------------ grid & cropping
@@ -1110,3 +1131,384 @@ def verify_gate(expected_months: Iterable[str] = ALL_MONTHS,
         "months": month_reports,
     }
     return report
+
+
+# =============================================== Phase 2: transforms & splits
+
+def _xp(a):
+    import torch
+    return torch if torch.is_tensor(a) else np
+
+
+def to_model_space(mm_h):
+    """z = log1p(clip(mm_h, 0, RADAR_MAX_MMH)) / log1p(RADAR_MAX_MMH) in [0, 1]."""
+    xp = _xp(mm_h)
+    return xp.log1p(xp.clip(mm_h, 0.0, RADAR_MAX_MMH)) / RADAR_LOG_MAX
+
+
+def from_model_space(z):
+    """Inverse of radar to_model_space, clamped to >= 0 mm/h."""
+    xp = _xp(z)
+    return xp.clip(xp.expm1(z * RADAR_LOG_MAX), 0.0, None)
+
+
+def to_diffusion_space(z):
+    """[0, 1] -> [-1, 1]."""
+    return 2.0 * z - 1.0
+
+
+def from_diffusion_space(u):
+    """[-1, 1] -> [0, 1]."""
+    return (u + 1.0) / 2.0
+
+
+def is_wet_masked(Y: np.ndarray, M: np.ndarray, chunk: int = 256) -> np.ndarray:
+    """(N, H, W) mm/h + bool mask -> (N,) bool. Wet = >= 5% of valid pixels >= 0.1 mm/h."""
+    n = len(Y)
+    wet = np.zeros(n, dtype=bool)
+    for i in range(0, n, chunk):
+        yb = np.asarray(Y[i:i + chunk], dtype=np.float32)
+        mb = np.asarray(M[i:i + chunk], dtype=bool)
+        valid_cnt = mb.sum(axis=(-2, -1))
+        wet_cnt = (mb & (yb >= data.WET_THRESH)).sum(axis=(-2, -1))
+        frac = np.divide(wet_cnt, np.maximum(valid_cnt, 1), dtype=np.float64)
+        wet[i:i + chunk] = (valid_cnt > 0) & (frac >= data.WET_FRAC)
+    return wet
+
+
+def training_subset_masked(Y: np.ndarray, M: np.ndarray, seed: int = data.SEED) -> np.ndarray:
+    """All wet hours plus a random 10% of dry hours (seed 42). Sorted int64 indices."""
+    wet = is_wet_masked(Y, M)
+    dry_idx = np.flatnonzero(~wet)
+    rng = np.random.default_rng(seed)
+    k_dry = int(round(data.DRY_KEEP * len(dry_idx)))
+    keep_dry = rng.choice(dry_idx, size=k_dry, replace=False) if k_dry > 0 else np.empty(0, np.int64)
+    return np.sort(np.concatenate([np.flatnonzero(wet), keep_dry])).astype(np.int64)
+
+
+def eval_subset_masked(Y: np.ndarray, M: np.ndarray, t: np.ndarray,
+                       n_wet: int = data.N_EVAL_WET, seed: int = data.SEED) -> np.ndarray:
+    """Up to 1,000 random wet hours (seed 42) plus 2023-07-13..16 flood hours if present."""
+    wet_idx = np.flatnonzero(is_wet_masked(Y, M))
+    rng = np.random.default_rng(seed)
+    pick = rng.choice(wet_idx, size=min(n_wet, len(wet_idx)), replace=False) if len(wet_idx) else np.empty(0, np.int64)
+    t_m = np.asarray(t).astype("datetime64[m]")
+    flood = np.flatnonzero((t_m >= data.FLOOD_START) & (t_m <= data.FLOOD_END))
+    return np.unique(np.concatenate([pick, flood])).astype(np.int64)
+
+
+def build_radar_splits(in_dir: Path | None = None, out_dir: Path | None = None,
+                       overwrite: bool = False) -> dict:
+    """Stream monthly radar/monthly/*.npz into memory-mapped year splits under radar/splits/.
+
+    Splits follow CLAUDE.md section 4: train=2016-2021, val=2022, test=2023.
+    Never writes to T1's `data/` directory.
+    """
+    src_dir = Path(in_dir) if in_dir is not None else monthly_dir()
+    dst_dir = Path(out_dir) if out_dir is not None else splits_dir()
+    files = sorted(src_dir.glob("*.npz"))
+    if not files:
+        raise FileNotFoundError(f"no monthly radar .npz files in {src_dir}")
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    if (dst_dir / "X_train.npy").exists() and not overwrite:
+        raise FileExistsError(f"{dst_dir} already has radar splits; pass --overwrite")
+
+    # Pass 1: inspect timestamps & shapes without holding all arrays in RAM
+    grid_hw = None
+    split_records: dict[str, list[tuple[np.int64, Path, int]]] = {s: [] for s in data.SPLITS}
+    year_to_split = {y: s for s, yrs in data.SPLIT_YEARS.items() for y in yrs}
+
+    for f in files:
+        with np.load(f, allow_pickle=False) as z:
+            t_arr = z["t"].astype("datetime64[ns]")
+            hw = tuple(z["Y"].shape[1:])
+        if grid_hw is None:
+            grid_hw = hw
+        elif hw != grid_hw:
+            raise ValueError(f"{f.name}: grid shape {hw} != {grid_hw}")
+        years = t_arr.astype("datetime64[Y]").astype(int) + 1970
+        t_i64 = t_arr.astype(np.int64)
+        for local_i, (yr, ti) in enumerate(zip(years, t_i64)):
+            sp = year_to_split.get(int(yr))
+            if sp is not None:
+                split_records[sp].append((ti, f, local_i))
+
+    report: dict[str, dict] = {}
+    for sp in data.SPLITS:
+        recs = sorted(split_records[sp], key=lambda r: (r[0], r[1].name, r[2]))
+        # Deduplicate exact timestamps (e.g. boundary hour present in two files)
+        dedup: list[tuple[np.int64, Path, int]] = []
+        last_t = None
+        for r in recs:
+            if r[0] != last_t:
+                dedup.append(r)
+                last_t = r[0]
+
+        n = len(dedup)
+        h, w = grid_hw
+        x_mm = np.lib.format.open_memmap(dst_dir / f"X_{sp}.npy", mode="w+", dtype=np.float32, shape=(n, h, w))
+        y_mm = np.lib.format.open_memmap(dst_dir / f"Y_{sp}.npy", mode="w+", dtype=np.float32, shape=(n, h, w))
+        m_mm = np.lib.format.open_memmap(dst_dir / f"M_{sp}.npy", mode="w+", dtype=bool, shape=(n, h, w))
+        t_out = np.array([r[0] for r in dedup], dtype=np.int64).view("datetime64[ns]")
+
+        # Group target row positions by source file so each .npz is opened only once
+        by_file: dict[Path, list[tuple[int, int]]] = {}
+        for out_i, (_, fpath, local_i) in enumerate(dedup):
+            by_file.setdefault(fpath, []).append((out_i, local_i))
+
+        for fpath, pairs in by_file.items():
+            out_idx = np.array([p[0] for p in pairs], dtype=np.int64)
+            loc_idx = np.array([p[1] for p in pairs], dtype=np.int64)
+            with np.load(fpath, allow_pickle=False) as z:
+                x_mm[out_idx] = np.clip(z["X"][loc_idx].astype(np.float32), 0.0, data.MAX_MMH)
+                y_sub = np.clip(np.nan_to_num(z["Y"][loc_idx].astype(np.float32), nan=0.0), 0.0, None)
+                m_sub = z["mask"][loc_idx].astype(bool)
+                y_sub[~m_sub] = 0.0
+                y_mm[out_idx] = y_sub
+                m_mm[out_idx] = m_sub
+
+        x_mm.flush()
+        y_mm.flush()
+        m_mm.flush()
+        np.save(dst_dir / f"t_{sp}.npy", t_out)
+
+        wet = is_wet_masked(y_mm, m_mm)
+        eidx = eval_subset_masked(y_mm, m_mm, t_out)
+        np.save(dst_dir / f"eval_idx_{sp}.npy", eidx)
+
+        valid_sum = 0
+        y_sum, x_sum = 0.0, 0.0
+        for i in range(0, n, 256):
+            mb = np.asarray(m_mm[i:i + 256], dtype=bool)
+            valid_sum += int(mb.sum())
+            y_sum += float(np.asarray(y_mm[i:i + 256], dtype=np.float64)[mb].sum())
+            x_sum += float(np.asarray(x_mm[i:i + 256], dtype=np.float64)[mb].sum())
+
+        info = {
+            "n_hours": int(n),
+            "n_wet": int(wet.sum()),
+            "n_eval": int(len(eidx)),
+            "grid": [int(h), int(w)],
+            "valid_frac": round(valid_sum / max(1, n * h * w), 4) if n else 0.0,
+            "first_utc": str(t_out[0])[:16] if n else None,
+            "last_utc": str(t_out[-1])[:16] if n else None,
+            "mean_era5": round(x_sum / max(1, valid_sum), 4) if n else None,
+            "mean_radar": round(y_sum / max(1, valid_sum), 4) if n else None,
+        }
+        if sp == "train":
+            idx = training_subset_masked(y_mm, m_mm)
+            np.save(dst_dir / "idx_train.npy", idx)
+            info["n_train_subset"] = int(len(idx))
+        report[sp] = info
+        del x_mm, y_mm, m_mm
+
+    return report
+
+
+def load_radar_split(split: str, allow_test: bool = False):
+    """Return (X, Y, M, t) for radar split; X, Y, M memory-mapped. Test locked until Day 7."""
+    if split not in data.SPLITS:
+        raise ValueError(f"unknown split {split!r}")
+    if split == "test" and not allow_test:
+        raise PermissionError("Radar test split (2023) is locked until Day 7 (CLAUDE.md section 4).")
+    X = np.load(split_file("X", split), mmap_mode="r")
+    Y = np.load(split_file("Y", split), mmap_mode="r")
+    M = np.load(split_file("M", split), mmap_mode="r")
+    t = np.load(split_file("t", split))
+    return X, Y, M, t
+
+
+class RadarDataset:
+    """PyTorch Dataset yielding (x, y, mask) in radar model space, each (1, H, W) float32."""
+
+    def __init__(self, X: np.ndarray, Y: np.ndarray, M: np.ndarray, indices=None):
+        self.X, self.Y, self.M = X, Y, M
+        self.indices = np.arange(len(X)) if indices is None else np.asarray(indices)
+
+    def __len__(self) -> int:
+        return len(self.indices)
+
+    def __getitem__(self, i: int):
+        import torch
+
+        j = int(self.indices[i])
+        x = to_model_space(np.asarray(self.X[j], dtype=np.float32))
+        y = to_model_space(np.asarray(self.Y[j], dtype=np.float32))
+        m = np.asarray(self.M[j], dtype=np.float32)
+        return (
+            torch.from_numpy(x)[None],
+            torch.from_numpy(y)[None],
+            torch.from_numpy(m)[None],
+        )
+
+
+# =================================================== Phase 2: masked metrics
+
+CSI_THRESHOLDS = (1.0, 5.0, 10.0)
+
+
+def _check_masked(pred, truth, mask):
+    if pred.ndim != 4 or truth.ndim != 3 or mask.ndim != 3:
+        raise ValueError(
+            f"expected pred (N, M, H, W), truth (N, H, W), mask (N, H, W); "
+            f"got {pred.shape}, {truth.shape}, {mask.shape}"
+        )
+    if pred.shape[0] != truth.shape[0] or pred.shape[2:] != truth.shape[1:] or mask.shape != truth.shape:
+        raise ValueError(f"mismatched shapes: pred {pred.shape}, truth {truth.shape}, mask {mask.shape}")
+
+
+def masked_summary(pred: np.ndarray, truth: np.ndarray, mask: np.ndarray,
+                   chunk: int = 64) -> dict[str, float]:
+    """Chunked masked metrics (rmse, mae, bias, crps, csi_1/5/10) over valid pixels only."""
+    _check_masked(pred, truth, mask)
+    n, m = pred.shape[0], pred.shape[1]
+    n_valid = 0
+    se_sum = 0.0
+    ae_sum = 0.0
+    bias_sum = 0.0
+    crps_sum = 0.0
+    hits = {th: 0 for th in CSI_THRESHOLDS}
+    denom = {th: 0 for th in CSI_THRESHOLDS}
+    k_vec = np.arange(1, m + 1, dtype=np.float64).reshape(1, m, 1, 1)
+
+    for i in range(0, n, chunk):
+        pb = np.clip(np.asarray(pred[i:i + chunk], dtype=np.float32), 0.0, None)
+        yb = np.asarray(truth[i:i + chunk], dtype=np.float32)
+        mb = np.asarray(mask[i:i + chunk], dtype=bool)
+        nv = int(mb.sum())
+        if nv == 0:
+            continue
+        n_valid += nv
+
+        pmean = pb.mean(axis=1)
+        diff = (pmean - yb)[mb].astype(np.float64)
+        se_sum += float(np.dot(diff, diff))
+        ae_sum += float(np.abs(diff).sum())
+        bias_sum += float(diff.sum())
+
+        skill = np.abs(pb - yb[:, None]).mean(axis=1)
+        if m == 1:
+            crps_map = skill
+        else:
+            xs = np.sort(pb, axis=1)
+            pair_sum = 2.0 * ((2.0 * k_vec - m - 1.0) * xs).sum(axis=1)
+            crps_map = skill - pair_sum / (2.0 * m * (m - 1.0))
+        crps_sum += float(crps_map[mb].sum(dtype=np.float64))
+
+        pm_v, y_v = pmean[mb], yb[mb]
+        for th in CSI_THRESHOLDS:
+            pe, oe = pm_v >= th, y_v >= th
+            h_cnt = int(np.sum(pe & oe))
+            hits[th] += h_cnt
+            denom[th] += h_cnt + int(np.sum(~pe & oe)) + int(np.sum(pe & ~oe))
+
+    if n_valid == 0:
+        out = {k: float("nan") for k in ("rmse", "mae", "bias", "crps")}
+        for th in CSI_THRESHOLDS:
+            out[f"csi_{int(th)}"] = float("nan")
+        return out
+
+    out = {
+        "rmse": float(math.sqrt(se_sum / n_valid)),
+        "mae": float(ae_sum / n_valid),
+        "bias": float(bias_sum / n_valid),
+        "crps": float(crps_sum / n_valid),
+    }
+    for th in CSI_THRESHOLDS:
+        out[f"csi_{int(th)}"] = float(hits[th] / denom[th]) if denom[th] else float("nan")
+    return out
+
+
+def masked_crps(pred: np.ndarray, truth: np.ndarray, mask: np.ndarray, chunk: int = 64) -> float:
+    return masked_summary(pred, truth, mask, chunk=chunk)["crps"]
+
+
+def masked_mae(pred: np.ndarray, truth: np.ndarray, mask: np.ndarray, chunk: int = 64) -> float:
+    return masked_summary(pred, truth, mask, chunk=chunk)["mae"]
+
+
+def masked_rank_hist(pred: np.ndarray, truth: np.ndarray, mask: np.ndarray,
+                     seed: int = 42, chunk: int = 64) -> np.ndarray:
+    """Rank histogram over valid pixels only (length M + 1, sums to 1)."""
+    _check_masked(pred, truth, mask)
+    n, m = pred.shape[0], pred.shape[1]
+    rng = np.random.default_rng(seed)
+    counts = np.zeros(m + 1, dtype=np.int64)
+    for i in range(0, n, chunk):
+        pb = np.clip(np.asarray(pred[i:i + chunk], dtype=np.float32), 0.0, None)
+        yb = np.asarray(truth[i:i + chunk], dtype=np.float32)
+        mb = np.asarray(mask[i:i + chunk], dtype=bool)
+        if not mb.any():
+            continue
+        below = (pb < yb[:, None]).sum(axis=1)[mb]
+        ties = (pb == yb[:, None]).sum(axis=1)[mb]
+        rank = below + np.floor(rng.random(below.shape) * (ties + 1)).astype(np.int64)
+        counts += np.bincount(rank, minlength=m + 1)
+    total = counts.sum()
+    return (counts / total).astype(np.float64) if total > 0 else np.full(m + 1, np.nan)
+
+
+def masked_power_spectrum(fields: np.ndarray, mask: np.ndarray, chunk: int = 64):
+    """Radially averaged 2D power spectrum of masked square fields (invalid pixels zeroed)."""
+    n_hrs, h, w = fields.shape
+    if h != w:
+        raise ValueError(f"power spectrum requires square grid, got {(h, w)}")
+    power_acc = np.zeros((h, w), dtype=np.float64)
+    for i in range(0, n_hrs, chunk):
+        fb = np.where(np.asarray(mask[i:i + chunk], dtype=bool),
+                      np.asarray(fields[i:i + chunk], dtype=np.float64), 0.0)
+        power_acc += (np.abs(np.fft.fft2(fb)) ** 2).sum(axis=0)
+    power = (power_acc / max(1, n_hrs)) / (h ** 4)
+    k = np.fft.fftfreq(h) * h
+    kr = np.rint(np.hypot(*np.meshgrid(k, k, indexing="ij"))).astype(int)
+    wavenumber = np.arange(1, h // 2 + 1)
+    radial = np.array([power[kr == wv].mean() for wv in wavenumber])
+    return wavenumber, radial
+
+
+def _git_commit() -> str:
+    try:
+        return subprocess.check_output(
+            ["git", "rev-parse", "--short", "HEAD"],
+            text=True, cwd=paths.REPO, stderr=subprocess.DEVNULL,
+        ).strip()
+    except Exception:
+        return "unknown"
+
+
+def _json_clean(x):
+    if isinstance(x, dict):
+        return {k: _json_clean(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple, np.ndarray)):
+        return [_json_clean(v) for v in x]
+    v = float(x)
+    return None if math.isnan(v) else v
+
+
+def compute_radar_metrics(pred: np.ndarray, truth: np.ndarray, mask: np.ndarray,
+                          model: str, split: str, checkpoint: str | None = None) -> dict:
+    """Compute masked radar metrics JSON matching the CLAUDE.md section 4 schema."""
+    _check_masked(pred, truth, mask)
+    mask_b = np.asarray(mask, dtype=bool)
+    wet = is_wet_masked(truth, mask_b)
+    k, p_pred = masked_power_spectrum(np.clip(pred[:, 0], 0.0, None), mask_b)
+    _, p_true = masked_power_spectrum(truth, mask_b)
+    m = int(pred.shape[1])
+    return {
+        "model": model,
+        "split": split,
+        "n_hours": int(len(truth)),
+        "n_wet_hours": int(wet.sum()),
+        "n_members": m,
+        "valid_pixel_frac": round(float(mask_b.mean()), 4) if mask_b.size else 0.0,
+        "checkpoint": checkpoint,
+        "git_commit": _git_commit(),
+        "all": _json_clean(masked_summary(pred, truth, mask_b)),
+        "wet": _json_clean(masked_summary(pred[wet], truth[wet], mask_b[wet])) if wet.any() else None,
+        "spectrum": {
+            "wavenumber": k.tolist(),
+            "power_pred": _json_clean(p_pred),
+            "power_true": _json_clean(p_true),
+        },
+        "rank_hist": _json_clean(masked_rank_hist(pred, truth, mask_b)) if m > 1 else [],
+    }
