@@ -22,13 +22,13 @@
 
 ## Board
 
-Day 4 (Thu Dec 3, 2026). Freeze: Day 7 (Sun Dec 6). Submit: Day 10 (Wed Dec 9).
+Day 8 (Mon Dec 7, 2026). Freeze: Day 7 (Sun Dec 6). Submit: Day 10 (Wed Dec 9).
 
 | Ticket | Owner | Branch | Status | Last touched (who, when) | Next step |
 | --- | --- | --- | --- | --- | --- |
 | T0 Scaffold | Laura | `main` | done | Antigravity for Laura, Dec 1 19:40 | none |
 | T1 Baseline | Laura | `t1-baseline` | done | Antigravity for Laura, Dec 2 15:21 | Merged to `main`. Bar for T2/T3: val CRPS < 0.3245 mm/h |
-| T2 Diffusion | Laura | `t2-diffusion` | done | Antigravity for Laura, Dec 3 14:44 | Merged to `main` (val CRPS 0.2419 < U-Net MAE 0.3245, spectrum matches PARDIG). Optional: CorrDiff residual if time allows |
+| T2 Diffusion | Laura | `t2-diffusion` / `t2-residual-diffusion` | done | Antigravity for Laura, Dec 7 16:20 | Merged to `main`. Direct (`0.2419`), Residual (`0.2411`, best CRPS/CSI@10/calibration), Mixed M=20 (`1.4909` RMSE) all scored on val |
 | T3 GAN | Matheo | `t3-gan` | done | Antigravity for Laura (verifying Matheo's branch), Dec 3 15:15 | Merged to `main` (val CRPS 0.2575 < U-Net MAE 0.3245, wet spread 1.06 mm/h) |
 | T4 Radar | Ahmed | `t4-radar` | not started | none | `scripts/radar_extract.py`; gate end of Day 3 |
 | T5 Terrain | Ahmed | `t5-terrain` | done | Antigravity for Laura (verifying Ahmed's branch), Dec 3 15:25 | Merged to `main`. Terrain did not beat plain U-Net (MAE 0.3252 vs 0.3245) -> not added to T2 |
@@ -72,14 +72,16 @@ Day 4 (Thu Dec 3, 2026). Freeze: Day 7 (Sun Dec 6). Submit: Day 10 (Wed Dec 9).
 ## T2 Diffusion
 
 - **Status:** done
-- **Last touched:** Antigravity (agent) for Laura, Thu Dec 3 14:44
-- **Where it stands:** Merged to `main` (`b48ae6d`). Direct conditional diffusion trained, sampled (`M=10`, DDIM 50 steps), and scored on 2022 (`val`, 1,000 wet hours). Both "Done when" criteria pass decisively: val CRPS (`0.2419`) beats U-Net val MAE (`0.3245`) by 25.4%, and the power spectrum tracks PARDIG closely across all wavenumbers 1–32. 44 CPU tests pass on `main`.
-- **Next step:** none required (must-ship model passed). Optional if time allows before Day 7 freeze: try CorrDiff residual diffusion (`Y - unet(X)`), or move on to help with T3–T7.
-- **Colab results:** (`val`, `n_hours = 1000`, `M = 10`, all = wet):
-  - **Diffusion:** RMSE `1.5119`, MAE `0.3821`, Bias `-0.0005`, **CRPS `0.2419`**, CSI@1 `0.4226`, **CSI@5 `0.1452`**, **CSI@10 `0.0308`**.
-  - Beats U-Net on CRPS (`0.2419` vs `0.3245`), Bias (`-0.0005` vs `-0.1175`), CSI@5 (`0.1452` vs `0.0707`, >2x), CSI@10 (`0.0308` vs `0.0147`, >2x), and power spectrum (almost identical to PARDIG across all wavenumbers). Members 1–4 show realistic sharp convective structures and diversity.
+- **Last touched:** Antigravity (agent) for Laura, Mon Dec 7 16:20
+- **Where it stands:** Both direct (`b48ae6d`) and CorrDiff-style residual (`1524381`) diffusion, plus the 20-member mixed ensemble (`diffusion + gan`) and calibration plots (`rank_hist`, all-model spectra), are merged to `main`. All models are ready for the one-time 2023 test-set scoring (`--allow-test`).
+- **Next step:** Score frozen models once on 2023 `test` (`eval_idx_test.npy`), check `origin/t4-radar`, then T6 flood case study and T7 deliverables.
+- **Colab results:** (`val`, `n_hours = 1000`, all = wet):
+  - **Diffusion (direct, M=10):** RMSE `1.5119`, MAE `0.3821`, Bias `-0.0005`, **CRPS `0.2419`**, CSI@1 `0.4226`, **CSI@5 `0.1452`**, CSI@10 `0.0308`. Power spectrum tracks PARDIG closely.
+  - **Diffusion (residual / CorrDiff, M=10):** RMSE `1.5190`, MAE `0.3830`, Bias `-0.0016`, **CRPS `0.2411` (best overall)**, CSI@1 `0.4203`, CSI@5 `0.1416`, **CSI@10 `0.0365` (best overall)**. Power spectrum matches PARDIG; rank-0 dry-pixel spike cut from ~53% to ~22% (much better calibrated).
+  - **Mixed ensemble (Diffusion + GAN, M=20):** **RMSE `1.4909` (best overall, beats U-Net `1.4953`)**, MAE `0.3715`, Bias `-0.0054`, CRPS `0.2424`, **CSI@1 `0.4348` (best overall)**, CSI@5 `0.1368`, CSI@10 `0.0281`.
 
 **Log (newest first)**
+- Dec 7 16:20, Antigravity for Laura: verified `diffusion_residual` (CRPS `0.2411`, CSI@10 `0.0365`, much cleaner rank histogram) and `mixed` M=20 (RMSE `1.4909`, CSI@1 `0.4348`), merged `t2-residual-diffusion` to `main` (`1524381`).
 - Dec 3 15:42, Antigravity for Laura: pushed `t2-residual-diffusion` (`7b1de17`) with (1) `aml.eval --model mixed` (20-member Diffusion+GAN) + `aml.plots --calibration` (rank histograms & all-model spectra) and (2) CorrDiff-style `diffusion_residual` (`configs/diffusion_residual.yaml`, isolated checkpoint/preds). 55 CPU tests pass (52 s). Waiting on Colab run.
 - Dec 3 14:44, Antigravity for Laura: verified T2 val metrics (CRPS 0.2419, spectrum matches PARDIG), merged `t2-diffusion` to `main`, 44 tests pass.
 - Dec 2 16:17, Antigravity for Laura: implemented T2 direct conditional diffusion, `--t2` plots, `run.ipynb` cells, and CPU/fixture tests on `t2-diffusion` (`44 passed`). Open decision 2 settled (direct first).
