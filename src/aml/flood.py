@@ -815,13 +815,13 @@ def plot_flood_timeseries(
     )
     ax_mean.grid(True, alpha=0.28)
     ax_mean.set_ylim(bottom=0.0)
-    ax_mean.legend(loc="upper left", ncol=2, fontsize=8.0, framealpha=0.9)
+    ax_mean.legend(loc="upper right", ncol=2, fontsize=8.0, framealpha=0.9)
 
     ax_peak.set_ylabel("Hourly peak pixel (mm/h)", fontsize=9.5, fontweight="bold")
     ax_peak.set_xlabel("Time (UTC)", fontsize=9.5, fontweight="bold")
     ax_peak.grid(True, alpha=0.28)
     ax_peak.set_ylim(bottom=0.0)
-    ax_peak.legend(loc="upper left", ncol=2, fontsize=8.0, framealpha=0.9)
+    ax_peak.legend(loc="upper right", ncol=2, fontsize=8.0, framealpha=0.9)
 
     span_h = (
         int((timestamps[-1] - timestamps[0]) / np.timedelta64(1, "h")) if len(timestamps) > 1 else 0
