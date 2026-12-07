@@ -30,9 +30,9 @@ Day 8 (Mon Dec 7, 2026). Freeze: Day 7 (Sun Dec 6). Submit: Day 10 (Wed Dec 9).
 | T1 Baseline | Laura | `t1-baseline` | done | Antigravity for Laura, Dec 2 15:21 | Merged to `main`. Bar for T2/T3: val CRPS < 0.3245 mm/h |
 | T2 Diffusion | Laura | `t2-diffusion` / `t2-residual-diffusion` | done | Antigravity for Laura, Dec 7 16:20 | Merged to `main`. Direct (`0.2419`), Residual (`0.2411`, best CRPS/CSI@10/calibration), Mixed M=20 (`1.4909` RMSE) all scored on val |
 | T3 GAN | Matheo | `t3-gan` | done | Antigravity for Laura (verifying Matheo's branch), Dec 3 15:15 | Merged to `main` (val CRPS 0.2575 < U-Net MAE 0.3245, wet spread 1.06 mm/h) |
-| T4 Radar | Ahmed | `t4-radar` | not started | none | `scripts/radar_extract.py`; gate end of Day 3 |
+| T4 Radar | Ahmed | `t4-radar` | done | Antigravity for Laura (verifying Ahmed's branch), Dec 7 16:44 | Merged to `main`. Gate passed (32/32 months); 4 km Diffusion CRPS `0.4211` beats U-Net `0.5551` & bilinear `0.5968`, spectrum matches radar |
 | T5 Terrain | Ahmed | `t5-terrain` | done | Antigravity for Laura (verifying Ahmed's branch), Dec 3 15:25 | Merged to `main`. Terrain did not beat plain U-Net (MAE 0.3252 vs 0.3245) -> not added to T2 |
-| T6 Flood case | Matheo | `t6-flood` | not started | none | Day 8 |
+| T6 Flood case | Matheo | `t6-flood` | not started | none | Unblocked now that T4 is on `main`; ready to build (Day 8) |
 | T7 Deliverables | All | `t7-final` | not started | none | Days 9-10 |
 
 ---
@@ -101,14 +101,17 @@ Day 8 (Mon Dec 7, 2026). Freeze: Day 7 (Sun Dec 6). Submit: Day 10 (Wed Dec 9).
 
 ## T4 Radar
 
-- **Status:** not started
-- **Last touched:** none
-- **Where it stands:** Stub only. Gate at end of Day 3 (Wed Dec 2): all 32 months, no fill values, one July 2023 hour aligned.
-- **Next step:** branch `t4-radar`, write `scripts/radar_extract.py`, start extraction in Colab.
-- **Colab results:** none yet.
+- **Status:** done
+- **Last touched:** Antigravity (agent) for Laura (verifying Ahmed's `t4-radar`), Mon Dec 7 16:44
+- **Where it stands:** Merged to `main` (`69ab1b8`). Phase 1 gate passed: all 32 months (Jun–Sep 2016–2023) extracted cleanly at 4 km (128×128 crop) with `alignment_2023_07_15T00` OK (`radar_peak = 39.15 mm/h`, `corr_era5_radar = 0.5472`). Phase 2 trained masked 4 km U-Net and 4 km Diffusion on T4 GPU, scored on 2022 `val` (`n_hours = 1000`), and generated panel + power spectrum figures. `notebooks/run.ipynb` unified on `main` with T4 Phase 1 & 2 cells.
+- **Next step:** none (unblocks T6 flood case study vs radar, and ready for Day 7/8 test-set scoring if desired).
+- **Colab results:** (4 km RRBF-KMA `val`, `n_hours = 1000`):
+  - **Radar Bilinear ERA5:** RMSE `2.2470`, MAE/CRPS `0.5968`, Bias `-0.1717`, CSI@1 `0.4259`, CSI@5 `0.1859`, CSI@10 `0.0723`.
+  - **Radar U-Net (25 ep, 36.7 min):** RMSE `2.2549`, MAE/CRPS `0.5551`, Bias `-0.3044`, CSI@1 `0.4215`, CSI@5 `0.1036`, CSI@10 `0.0197`.
+  - **Radar Diffusion (40 ep, 109.1 min, M=10):** **RMSE `2.2262` (best)**, MAE `0.6569`, **Bias `-0.0514` (best)**, **CRPS `0.4211` (best, -24.1% vs U-Net)**, CSI@1 `0.4140`, **CSI@5 `0.1994` (best)**, CSI@10 `0.0700` (3.5× U-Net). Power spectrum tracks 4 km radar truth closely down to 8 km wavelength.
 
 **Log (newest first)**
-- (empty)
+- Dec 7 16:44, Antigravity for Laura: verified Ahmed's `origin/t4-radar` (`d9d08ee`) + gate & val metrics, merged to `main` (`69ab1b8`), unified `notebooks/run.ipynb` with T4 Phase 1 & 2 cells.
 
 ## T5 Terrain
 
