@@ -22,7 +22,7 @@
 
 ## Board
 
-Day 8 (Mon Dec 7, 2026). Freeze: Day 7 (Sun Dec 6). Submit: Day 10 (Wed Dec 9).
+Day 9 (Tue Dec 8, 2026). Freeze: Day 7 (Sun Dec 6, done). Submit: Day 10 (Wed Dec 9).
 
 | Ticket | Owner | Branch | Status | Last touched (who, when) | Next step |
 | --- | --- | --- | --- | --- | --- |
@@ -32,8 +32,8 @@ Day 8 (Mon Dec 7, 2026). Freeze: Day 7 (Sun Dec 6). Submit: Day 10 (Wed Dec 9).
 | T3 GAN | Matheo | `t3-gan` | done | Antigravity for Laura (verifying Matheo's branch), Dec 3 15:15 | Merged to `main` (val CRPS 0.2575 < U-Net MAE 0.3245, wet spread 1.06 mm/h) |
 | T4 Radar | Ahmed | `t4-radar` | done | Antigravity for Laura (verifying Ahmed's branch), Dec 7 16:44 | Merged to `main`. Gate passed (32/32 months); 4 km Diffusion CRPS `0.4211` beats U-Net `0.5551` & bilinear `0.5968`, spectrum matches radar |
 | T5 Terrain | Ahmed | `t5-terrain` | done | Antigravity for Laura (verifying Ahmed's branch), Dec 3 15:25 | Merged to `main`. Terrain did not beat plain U-Net (MAE 0.3252 vs 0.3245) -> not added to T2 |
-| T6 Flood case | Matheo | `t6-flood` | not started | none | Unblocked now that T4 is on `main`; ready to build (Day 8) |
-| T7 Deliverables | All | `t7-final` | not started | none | Days 9-10 |
+| T6 Flood case | Matheo | `t6-flood` | done | Antigravity for Laura (verifying Matheo's branch), Dec 8 15:54 | Merged to `main`. 96 h Chungcheong vs 4 km radar scored; 4 km Radar Diffusion CRPS `1.1526`, Peak `125.4` vs radar `119.2 mm/h` |
+| T7 Deliverables | All | `t7-final` | not started | none | Only remaining ticket: `notebooks/final.ipynb` (`TRAIN = False` < 30 min) + 20-min slides |
 
 ---
 
@@ -128,12 +128,16 @@ Day 8 (Mon Dec 7, 2026). Freeze: Day 7 (Sun Dec 6). Submit: Day 10 (Wed Dec 9).
 
 ## T6 Flood case study
 
-- **Status:** not started
-- **Last touched:** none
-- **Next step:** Day 8.
+- **Status:** done
+- **Last touched:** Antigravity (agent) for Laura (verifying Matheo's `t6-flood`), Tue Dec 8 15:54
+- **Where it stands:** Merged to `main` (`4d826e5`). Implemented `src/aml/flood.py`, `tests/test_t6_flood.py` (74 tests total), and added T6 cells to `notebooks/run.ipynb`. Ran `aml.flood --allow-test` on Colab CPU reusing frozen 2023 test predictions across all 96 hours (2023-07-13T00:00–2023-07-16T23:00 UTC, 100.0% valid pixels, 10 km fields bilinearly interpolated to native 4 km Chungcheong radar grid with zero radar reprojection). Saved `metrics/t6_flood_vs_radar.json` and 4 figures (`t6_flood_panels.png`, `t6_flood_timeseries.png`, `t6_flood_vs_radar_summary.png`, `t6_flood_10km_vs_4km_radar.png`).
+- **Next step:** none (ready to include in T7 `notebooks/final.ipynb` and slides).
+- **Colab results:** (96 h Chungcheong flood vs 4 km RRBF-KMA Radar; radar p99 `20.49`, Peak `119.2 mm/h`):
+  - **10 km→4 km:** ERA5 (CRPS `1.4858`, Peak `20.1`), PARDIG (CRPS `0.9800`, Peak `73.5`), U-Net (CRPS `1.4785`, CSI@10 `0.0000`, Peak `9.7`), U-Net+terrain (CRPS `1.4796`, Peak `6.2`), GAN (CRPS `1.2285`, Peak `37.3`), Diffusion direct (CRPS `1.2257`, Peak `74.7`), **Diffusion residual** (CRPS `1.2261`, CSI@5 `0.0858`, CSI@10 `0.0079`, Peak `74.9`), **Mixed M=20** (CRPS `1.2138`, CSI@1 `0.4671`, Peak `56.0`).
+  - **Native 4 km:** ERA5 (CRPS `1.4865`, Peak `20.6`), Radar U-Net (CRPS `1.4865`, CSI@10 `0.0007`, Peak `11.4`), **Radar Diffusion** (**CRPS `1.1526` best overall, -22.5% vs U-Net/ERA5**, Bias `-0.4771`, CSI@5 `0.1655`, CSI@10 `0.0261`, p99 `15.33`, **Peak `125.4 mm/h`** breaking PARDIG's 75 mm/h cap to match radar `119.2 mm/h`).
 
 **Log (newest first)**
-- (empty)
+- Dec 8 15:54, Antigravity for Laura: verified Matheo's `origin/t6-flood` (`f64e95f`, 74 tests pass) + 96 h vs-radar flood metrics & 4 figures, merged cleanly to `main` (`4d826e5`).
 
 ## T7 Deliverables
 
