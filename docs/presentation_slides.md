@@ -3,9 +3,9 @@
 **Total time:** 20 minutes (18 min talk + 2 min Q&A)  
 **Team:** Laura Gomez Villalba · Ahmed Ibrahim · Matheo  
 **Suggested speaker split:**
-- **Laura (6 min):** Slides 1–2 (Motivation), Slides 6–8 (Method & Diffusion), Slide 15 (Limitations)
-- **Ahmed (6 min):** Slides 3–5 (Data, PARDIG & 4 km Radar), Slide 10 (Terrain Ablation & 4 km Radar Results)
-- **Matheo (6 min):** Slide 7 (GAN), Slides 9 & 11 (2023 Test Table, Spectra & Calibration), Slides 12–14 (July 2023 Chungcheong Flood Case Study)
+- **Laura (6 min):** Slides 1–2 (Motivation), Slides 6, 8–9 (Method, Diffusion & Training Difficulty Walkthrough), Slide 16 (Limitations)
+- **Ahmed (6 min):** Slides 3–5 (Data, PARDIG & 4 km Radar), Slide 11 (4 km Radar Results)
+- **Matheo (6 min):** Slide 7 (GAN), Slide 10 (2023 Test Table & Spectra), Slides 12–15 (Concrete Event Walkthrough & Chungcheong Flood Case Study)
 
 ---
 
@@ -77,11 +77,27 @@
 - **Multi-Model Ensemble (Mixed, M = 20):** Zero-retraining combination of 10 Diffusion + 10 GAN members.
 - **Visual:** `figures/t2_val_members.png` (4 Diffusion members vs PARDIG).
 
+### Slide 9: Training Difficulty Walkthrough — Debugging the Rank-0 Drizzle Spike
+- **Visual:** `figures/test_rank_hist.png` (side-by-side: GAN, Direct Diffusion, **Residual Diffusion**, Mixed)
+- **1. What we noticed in generated samples:**
+  - After Direct Diffusion (T2) and GAN (T3) both beat U-Net on CRPS (`0.2419` / `0.2575` vs `0.3245`) and matched PARDIG's power spectrum, we inspected their **rank histograms** — and saw a massive **~53–57% spike at rank 0** (far from uniform).
+- **2. What we suspected was causing it:**
+  - Most pixels in a 64×64 rainfall map are **exact `0.0 mm/h`** (dry).
+  - Continuous neural network outputs mapped back through `expm1` almost never hit exact `0.0000` — they leave tiny positive drizzle (`~0.001–0.01 mm/h`) across all 10 members, pushing `truth == 0` strictly below every member → **rank 0**.
+- **3. What we changed:**
+  - Implemented **CorrDiff-style Residual Diffusion** (`r = z_Y - z_unet` in `[-1, 1]`, conditioned on `[X, z_unet]`). Because residuals are centered at 0, negative residuals added to `z_unet` **clamp cleanly to exact `0.0 mm/h`** on dry pixels.
+- **4. How we checked whether it helped (2022 val → confirmed on 2023 test):**
+  - **Calibration:** Rank-0 spike dropped by more than half: **~53% → ~22%** on both val and test.
+  - **Skill & extremes:** CRPS improved further (`0.2419 → 0.2411` val; `0.3288 → 0.3267` test) and heavy-rain **CSI@10** rose (`0.0308 → 0.0365` val; `0.0201 → 0.0216` test).
+  - *(Bonus debugging note on GAN: plain per-sample L1 causes mode collapse → we enforced a 4-sample mean-L1 guard and verified wet spread stayed at `1.06 mm/h >> 0.05 mm/h`.)*
+
 ---
 
-## Section 4: Quantitative Results, Spectra & Calibration (4 min) — Slides 9–11
+## Section 4: Quantitative Results, Spectra & 4 km Radar (4 min) — Slides 10–11
 
-### Slide 9: Frozen 2023 Test Results — PARDIG 10 km (`n = 1,062` hours)
+### Slide 10: Frozen 2023 Test Results & Power Spectra — PARDIG 10 km (`n = 1,062` hours)
+- **Visual:** `figures/test_spectra_all.png` next to the summary table
+
 | Model | M | RMSE | MAE | Bias | **CRPS** | CSI@1 | **CSI@5** | **CSI@10** |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Bilinear ERA5 | 1 | 1.8681 | 0.5120 | -0.0263 | 0.5120 | 0.4088 | 0.1364 | 0.0360 |
@@ -93,16 +109,9 @@
 | **Mixed (Diff+GAN)** | 20 | **1.7937** | 0.4865 | -0.0461 | 0.3277 | **0.4314** | 0.1053 | 0.0079 |
 
 - **Takeaways:**
-  - **Residual Diffusion** cuts CRPS by **-24.2%** vs U-Net (`0.3267` vs `0.4310`) and achieves **20× higher CSI@10** (`0.0216` vs `0.0011`).
+  - **Residual Diffusion** cuts CRPS by **-24.2%** vs U-Net (`0.3267` vs `0.4310`), achieves **20× higher CSI@10**, and tracks PARDIG's power spectrum across all wavenumbers 1–32.
   - **Mixed M=20** beats even the MSE U-Net on **RMSE** (`1.7937` vs `1.8092`) and **CSI@1** (`0.4314`).
-  - **Terrain ablation (T5):** coarse ERA5 terrain did not beat plain U-Net (`0.4340` vs `0.4310` MAE), so it was excluded from T2.
-
-### Slide 10: Power Spectra & Ensemble Calibration (2023 Test)
-- **Visuals (side by side):** `figures/test_spectra_all.png` + `figures/test_rank_hist.png`
-- **Power Spectrum:** Direct & residual diffusion track PARDIG across all wavenumbers 1–32; GAN recovers most high-frequency power; U-Net & U-Net+terrain blur away **more** small-scale energy than bilinear ERA5!
-- **Rank Histogram (Calibration Discovery):**
-  - Direct diffusion & GAN show a ~52% rank-0 spike from tiny positive drizzle (`0.002 mm/h`) on exact-zero dry pixels.
-  - **Residual Diffusion cuts the rank-0 spike to ~22%**, because negative residuals added to `z_unet` clamp cleanly to exact `0.0 mm/h`.
+  - **Terrain ablation (T5):** coarse ERA5 terrain did not beat plain U-Net (`0.4340` vs `0.4310` MAE) → excluded from T2.
 
 ### Slide 11: Transfer to Real Observations — 4 km RRBF-KMA Radar (T4, 2023 Test, `n = 1,037` hours)
 - **Visuals:** `figures/t4_radar_test_panels.png` + `figures/t4_radar_test_spectra.png`
@@ -118,15 +127,21 @@
 
 ---
 
-## Section 5: July 2023 Chungcheong Flood Case Study (3 min) — Slides 12–14
+## Section 5: Concrete Event Walkthrough & July 2023 Chungcheong Flood (3 min) — Slides 12–15
 
-### Slide 12: Visual Anatomy of the Flood (July 13–16, 2023)
+### Slide 12: What the Scores Mean in Practice — One Storm, Same Input (`2023-07-15 00:00 UTC`)
+- **Visual:** `figures/slide_event_walkthrough.png` (Row 1: ERA5, U-Net, GAN mean, Diffusion (Res.) mean, PARDIG; Row 2: 4 GAN members + spread; Row 3: 4 Residual Diffusion members + spread; `+` marks each sample's peak location).
+- **Given the exact same coarse ERA5 input (`6.4 mm/h` broad blob over Chungcheong; PARDIG truth peak `12.9 mm/h`, KMA radar `39.1 mm/h`):**
+  - **U-Net (MSE):** Predicts one smoothed average — low pixel-wise error on average, but **misses localized heavy-rain cores** (peak `[fill U-Net peak] mm/h`), showing why RMSE alone is misleading for flood risk.
+  - **GAN (M=10):** Generates sharp rain bands (`[fill GAN peak range] mm/h`) in a single forward pass; across repeated samples, the predicted peak shifts by **`[fill GAN LocRMS] km` RMS** (`[fill GAN MaxPair] km` max pair).
+  - **Diffusion Residual (M=10):** Produces sharper convective peaks (`[fill Diff peak range] mm/h`) whose location shifts by **`[fill Diff LocRMS] km` RMS** along the storm front — so the **ensemble spread map lights up directly over the active rain band** (physically meaningful location uncertainty, explaining why CRPS drops `-24.2%`).
+- **What we learned about choosing a model:** Use **U-Net** only for fast coarse mean estimates; **GAN** when inference speed matters (~30× faster than DDIM); **Residual Diffusion** when extreme-rain sharpness, CRPS, and calibrated uncertainty matter most.
+
+### Slide 13: Multi-Hour Anatomy of the Flood (July 13–16, 2023)
 - **Visual:** `figures/t6_flood_panels.png` (5 peak hours × 7 columns: ERA5, U-Net, GAN mean, Diffusion (Res.) mean, Diffusion (Res.) spread, PARDIG, 4 km KMA Radar).
-- **Story:**
-  - U-Net washes out the intense Chungcheong rain band.
-  - Generative models preserve convective structure, and **Diffusion spread** localizes directly along the active storm front (meaningful uncertainty!).
+- **Story:** Across all 5 peak hours, U-Net washes out the Chungcheong rain band while generative models preserve convective intensity and localize uncertainty along the front.
 
-### Slide 13: Scoring All Models Against 4 km KMA Radar (96 Flood Hours)
+### Slide 14: Scoring All Models Against 4 km KMA Radar (96 Flood Hours)
 - **Visual:** `figures/t6_flood_vs_radar_summary.png` + `figures/t6_flood_timeseries.png`
 - **Compact Table (Chungcheong 96 h vs 4 km Radar, Peak = `119.2 mm/h`, p99 = `20.49 mm/h`):**
 
@@ -141,7 +156,7 @@
 | Radar U-Net | 4 km | 1 | 4.0208 | -1.0288 | 1.4865 | 0.0627 | 0.0007 | 5.52 | **11.4** |
 | **Radar Diffusion** | **4 km** | **10** | **3.8546** | **-0.4771** | **1.1526** | **0.1655** | **0.0261** | **15.33** | **125.4** |
 
-### Slide 14: Breaking the 75 mm/h PARDIG Cap
+### Slide 15: Breaking the 75 mm/h PARDIG Cap
 - **Visual:** `figures/t6_flood_10km_vs_4km_radar.png`
 - **Key insight:**
   - U-Net collapses completely under extreme rain (`9.7` / `11.4 mm/h` peak vs `119.2 mm/h` observed).
@@ -150,9 +165,9 @@
 
 ---
 
-## Section 6: Limitations, Next Steps & References (2 min) — Slide 15
+## Section 6: Limitations, Next Steps & References (2 min) — Slide 16
 
-### Slide 15: Limitations, Next Steps & References
+### Slide 16: Limitations, Next Steps & References
 - **Limitations:**
   1. **Target bias & cap:** PARDIG is an AI estimate capped at 75 mm/h with weaker mountain skill (proved by T6 vs radar).
   2. **Single predictor:** Conditioning only on ERA5 precipitation omits wind, humidity, and CAPE/pressure fields.
@@ -165,5 +180,5 @@
 
 ---
 
-## Section 7: Questions (2 min) — Slide 16
-- **Slide 16:** Thank you & Questions (show `notebooks/final.ipynb` reproducibility summary: 74 CPU unit tests, self-contained Colab T4 notebook running in `< 30 min`).
+## Section 7: Questions (2 min) — Slide 17
+- **Slide 17:** Thank you & Questions (show `notebooks/final.ipynb` reproducibility summary: 74 CPU unit tests, self-contained Colab T4 notebook verified on a fresh runtime in `< 30 min`).
