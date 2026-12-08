@@ -131,11 +131,12 @@
 
 ### Slide 12: What the Scores Mean in Practice — One Storm, Same Input (`2023-07-15 00:00 UTC`)
 - **Visual:** `figures/slide_event_walkthrough.png` (Row 1: ERA5, U-Net, GAN mean, Diffusion (Res.) mean, PARDIG; Row 2: 4 GAN members + spread; Row 3: 4 Residual Diffusion members + spread; `+` marks each sample's peak location).
-- **Given the exact same coarse ERA5 input (`6.4 mm/h` broad blob over Chungcheong; PARDIG truth peak `12.9 mm/h`, KMA radar `39.1 mm/h`):**
-  - **U-Net (MSE):** Predicts one smoothed average — low pixel-wise error on average, but **misses localized heavy-rain cores** (peak `[fill U-Net peak] mm/h`), showing why RMSE alone is misleading for flood risk.
-  - **GAN (M=10):** Generates sharp rain bands (`[fill GAN peak range] mm/h`) in a single forward pass; across repeated samples, the predicted peak shifts by **`[fill GAN LocRMS] km` RMS** (`[fill GAN MaxPair] km` max pair).
-  - **Diffusion Residual (M=10):** Produces sharper convective peaks (`[fill Diff peak range] mm/h`) whose location shifts by **`[fill Diff LocRMS] km` RMS** along the storm front — so the **ensemble spread map lights up directly over the active rain band** (physically meaningful location uncertainty, explaining why CRPS drops `-24.2%`).
-- **What we learned about choosing a model:** Use **U-Net** only for fast coarse mean estimates; **GAN** when inference speed matters (~30× faster than DDIM); **Residual Diffusion** when extreme-rain sharpness, CRPS, and calibrated uncertainty matter most.
+- **Given the exact same coarse ERA5 input (`6.4 mm/h` broad blob, `101 px >= 5 mm/h`; PARDIG truth: sharp SW–NE band, peak `12.9 mm/h`, `104 px >= 5 mm/h`, `8 px >= 10 mm/h`; KMA radar: `39.1 mm/h`):**
+  - **U-Net (MSE):** Smears the storm into a faint blur — **peak `3.7 mm/h`**, **`0` pixels `>= 5 mm/h`**, **`0` pixels `>= 10 mm/h`**. Despite competitive RMSE, it misses the heavy-rain core completely.
+  - **GAN (M=10):** Sharpens the rain band (`mean peak 15.9 mm/h`, range `8.7–23.7 mm/h`, `27.6 px >= 10 mm/h`) in one forward pass; across repeated samples, the peak shifts **`160.9 km` RMS** along the front (spread up to `~7 mm/h`).
+  - **Diffusion Residual (M=10):** Produces razor-sharp SW–NE convective filaments matching PARDIG's texture (`mean peak 35.1 mm/h`, range `16.1–67.6 mm/h`, `42.9 px >= 10 mm/h`); across repeated samples, the convective core shifts **`208.1 km` RMS** along the frontal band — so the **spread map (up to `20 mm/h` std) lights up directly along the storm front** while staying `0` in dry regions.
+- **Why ensemble-mean RMSE hides this:** Averaging 10 shifted convective cores drops the mean peak to `7.8 mm/h` (just like U-Net), which is why **CRPS (`-24.2%`)** and individual members matter far more than RMSE for flood warning.
+- **What we learned about choosing a model:** Use **U-Net** only for fast coarse averages; **GAN** when inference speed matters (~30× faster than DDIM); **Residual Diffusion** when extreme-rain structure, CRPS, and physically localized uncertainty matter most.
 
 ### Slide 13: Multi-Hour Anatomy of the Flood (July 13–16, 2023)
 - **Visual:** `figures/t6_flood_panels.png` (5 peak hours × 7 columns: ERA5, U-Net, GAN mean, Diffusion (Res.) mean, Diffusion (Res.) spread, PARDIG, 4 km KMA Radar).
