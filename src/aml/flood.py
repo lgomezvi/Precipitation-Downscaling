@@ -4,7 +4,7 @@ Reuses the frozen 2023 test predictions on Drive (zero retraining, zero GPU infe
 and evaluates ERA5, PARDIG, every 10 km downscaling model, and optional native 4 km
 radar models against masked 4 km RRBF-KMA radar over Chungcheong.
 
-Key CLAUDE.md contracts respected here:
+Key project contracts respected here:
 - All Drive paths come from `aml.paths` and `aml.radar` (no hard-coded Drive paths).
 - Never writes to `data/` (owned by T1) and never touches files owned by T1-T5.
 - Test data (2023) requires `--allow-test`.
@@ -1357,7 +1357,7 @@ def main() -> None:
     p.add_argument(
         "--allow-test",
         action="store_true",
-        help="Required to unlock 2023 test split (CLAUDE.md section 4).",
+        help="Required to unlock 2023 test split.",
     )
     p.add_argument(
         "--n-hours",

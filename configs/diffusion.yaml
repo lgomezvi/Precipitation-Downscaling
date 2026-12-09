@@ -1,4 +1,4 @@
-# Conditional DDPM (T2). Shared values follow CLAUDE.md section 4.
+# Conditional DDPM (T2).
 model: diffusion
 seed: 42
 amp: true

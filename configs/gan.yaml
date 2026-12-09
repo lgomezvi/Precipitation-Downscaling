@@ -1,4 +1,4 @@
-# gan config. Fill in during the owning ticket. Shared values follow CLAUDE.md section 4.
+# Conditional GAN config (T3).
 model: gan
 seed: 42
 amp: true

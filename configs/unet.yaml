@@ -1,4 +1,4 @@
-# U-Net baseline (T1). Shared values follow CLAUDE.md section 4.
+# U-Net baseline (T1).
 model: unet
 seed: 42
 amp: true

@@ -5,7 +5,7 @@ __pycache__/
 .ipynb_checkpoints/
 .venv/
 
-# Data, checkpoints, predictions, credentials never go in git (CLAUDE.md section 7)
+# Data, checkpoints, predictions, credentials never go in git
 data/
 static/
 checkpoints/
@@ -22,6 +22,6 @@ credentials*.json
 
 *.npy
 !tests/fixtures/*.npy
-# Small local test fixtures are allowed (CLAUDE.md section 7)
+# Small local test fixtures are allowed
 !tests/fixtures/
 !tests/fixtures/*.npy

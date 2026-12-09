@@ -1,4 +1,4 @@
-"""T4 batch extraction and gate verification for RRBF-KMA 4 km radar (CLAUDE.md sections 3 & 8).
+"""T4 batch extraction and gate verification for RRBF-KMA 4 km radar.
 
 Owner: T4.
 

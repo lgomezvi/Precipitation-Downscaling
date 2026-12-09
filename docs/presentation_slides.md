@@ -71,10 +71,17 @@
 - **Mode-collapse guard (key design choice):** Plain per-sample L1 makes GANs ignore noise. Instead, we draw **4 samples per input** and apply L1 between their **ensemble mean** and the target → preserves realistic spread (`1.06 mm/h` over wet pixels vs `> 0.05 mm/h` gate).
 - **Visual:** `figures/gan_test_members.png` (4 sharp, diverse members vs PARDIG).
 
-### Slide 8: Conditional Diffusion — Direct (T2) & Residual / CorrDiff (T2b)
-- **Direct DDPM (T2):** Cosine schedule (`T = 1000`), `v`-prediction, ERA5 concatenated to noisy target (`in_ch = 2`), EMA `0.999`, **DDIM 50-step** sampling (`M = 10`).
-- **CorrDiff-style Residual Diffusion (T2b):** Loads the frozen T1 U-Net and diffuses the model-space residual `r = z_Y - z_unet` in `[-1, 1]` conditioned on `[X, z_unet]` (`in_ch = 3`).
-- **Multi-Model Ensemble (Mixed, M = 20):** Zero-retraining combination of 10 Diffusion + 10 GAN members.
+### Slide 8: Conditional Diffusion — Direct vs. Residual (CorrDiff)
+- **Shared setup (both models):** Same 7.1M U-Net backbone + timestep embedding, 1,000-step cosine schedule, `v`-prediction, EMA `0.999`, **DDIM 50-step** sampling (`M = 10`).
+
+| | **Direct DDPM (T2)** | **CorrDiff Residual DDPM (T2b)** |
+| --- | --- | --- |
+| **What it generates** | Full 10 km rainfall map from scratch | Only the missing fine detail (`r = Y - U-Net(X)`) |
+| **Inputs (`in_ch`)** | `[noisy map, ERA5]` (`in_ch = 2`) | `[noisy residual, ERA5, frozen U-Net]` (`in_ch = 3`) |
+| **How it works** | Denoises pure Gaussian noise directly into rain | Frozen U-Net gives coarse mean; Diffusion adds sharp filaments |
+| **Key trade-off** | Simpler, single-stage; leaves tiny dry-pixel drizzle | Needs frozen U-Net; **cleaner dry zeros, best CRPS & CSI@10** |
+
+- **Bonus — Mixed Ensemble (`M = 20`, zero retraining):** Combines **10 Direct Diffusion + 10 GAN** members → beats even the MSE U-Net on RMSE (`1.7937`).
 - **Visual:** `figures/t2_val_members.png` (4 Diffusion members vs PARDIG).
 
 ### Slide 9: Training Difficulty Walkthrough — Debugging the Rank-0 Drizzle Spike

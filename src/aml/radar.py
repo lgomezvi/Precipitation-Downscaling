@@ -1,4 +1,4 @@
-"""T4 RRBF-KMA 4 km radar extraction and alignment helpers (CLAUDE.md sections 3 and 8).
+"""T4 RRBF-KMA 4 km radar extraction and alignment helpers.
 
 Owner: T4.
 
@@ -6,7 +6,7 @@ All Drive paths derive from `aml.paths.root()` and `aml.paths.figures_dir()`.
 Never writes to `data/` (owned by T1). Importing this module never touches Drive
 or the network.
 
-Key dataset traps handled here (CLAUDE.md section 3):
+Key dataset traps handled here:
 - RRBF-KMA timestamps are KST (UTC+9): subtract 9 hours and average six 10-minute
   frames (`:10, :20, :30, :40, :50, +1h:00` UTC) into each UTC hour ending at T.
 - Fill / no-data values outside radar coverage are masked BEFORE block and time
@@ -1201,7 +1201,7 @@ def build_radar_splits(in_dir: Path | None = None, out_dir: Path | None = None,
                        overwrite: bool = False) -> dict:
     """Stream monthly radar/monthly/*.npz into memory-mapped year splits under radar/splits/.
 
-    Splits follow CLAUDE.md section 4: train=2016-2021, val=2022, test=2023.
+    Splits follow the project split contract: train=2016-2021, val=2022, test=2023.
     Never writes to T1's `data/` directory.
     """
     src_dir = Path(in_dir) if in_dir is not None else monthly_dir()
@@ -1310,7 +1310,7 @@ def load_radar_split(split: str, allow_test: bool = False):
     if split not in data.SPLITS:
         raise ValueError(f"unknown split {split!r}")
     if split == "test" and not allow_test:
-        raise PermissionError("Radar test split (2023) is locked until Day 7 (CLAUDE.md section 4).")
+        raise PermissionError("Radar test split (2023) is locked until Day 7.")
     X = np.load(split_file("X", split), mmap_mode="r")
     Y = np.load(split_file("Y", split), mmap_mode="r")
     M = np.load(split_file("M", split), mmap_mode="r")
@@ -1487,7 +1487,7 @@ def _json_clean(x):
 
 def compute_radar_metrics(pred: np.ndarray, truth: np.ndarray, mask: np.ndarray,
                           model: str, split: str, checkpoint: str | None = None) -> dict:
-    """Compute masked radar metrics JSON matching the CLAUDE.md section 4 schema."""
+    """Compute masked radar metrics JSON matching the shared metrics JSON schema."""
     _check_masked(pred, truth, mask)
     mask_b = np.asarray(mask, dtype=bool)
     wet = is_wet_masked(truth, mask_b)

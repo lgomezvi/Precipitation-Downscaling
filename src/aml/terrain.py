@@ -1,4 +1,4 @@
-"""Static terrain channels (elevation + land-sea mask) for T5 ablation (CLAUDE.md section 8).
+"""Static terrain channels (elevation + land-sea mask) for T5 ablation.
 
 Owner: T5.
 

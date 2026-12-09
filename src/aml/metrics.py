@@ -1,4 +1,4 @@
-"""Metrics, all on mm/h (CLAUDE.md section 4, Evaluation). Owner: T1.
+"""Metrics, all on mm/h. Owner: T1.
 
 Shapes: pred (N, M, H, W) ensemble, truth (N, H, W). Deterministic models use M = 1.
 All functions are plain numpy and work on any N (tests use N = 4).

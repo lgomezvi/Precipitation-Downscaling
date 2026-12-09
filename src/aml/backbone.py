@@ -1,4 +1,4 @@
-"""Shared U-Net backbone used by all three models (CLAUDE.md section 4). Owner: T1.
+"""Shared U-Net backbone used by all three models. Owner: T1.
 
 Channels 32, 64, 128, 256. Three downsamples (64 -> 32 -> 16 -> 8). GroupNorm, SiLU.
 Two residual blocks per level, four at the 8 x 8 bottleneck: about 7.1M parameters.

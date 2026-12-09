@@ -1,4 +1,4 @@
-"""Loading, transform, inverse, subsets and Dataset (CLAUDE.md section 4). Owner: T1.
+"""Loading, transform, inverse, subsets and Dataset. Owner: T1.
 
 Grid: 64 x 64 at 0.1 deg, lat 33.0-39.3 N (south to north), lon 124.5-130.8 E.
 Units on disk: mm/h float32. Arrays are loaded with mmap_mode="r" (about 1.2 GB each).
@@ -93,7 +93,7 @@ def load_split(split: str, allow_test: bool = False):
     if split not in SPLITS:
         raise ValueError(f"unknown split {split!r}")
     if split == "test" and not allow_test:
-        raise PermissionError("Test split is locked until Day 7 (CLAUDE.md section 4).")
+        raise PermissionError("Test split is locked until Day 7.")
     X = np.load(paths.split_file("X", split), mmap_mode="r")
     Y = np.load(paths.split_file("Y", split), mmap_mode="r")
     t = np.load(paths.split_file("t", split))

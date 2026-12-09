@@ -1,4 +1,4 @@
-"""Standard figures (CLAUDE.md section 8). Owner: T1, extended by later tickets.
+"""Standard figures. Owner: T1, extended by later tickets.
 
 T1 figure (ERA5 = bilinear baseline / U-Net / PARDIG for the 3 wettest val eval hours):
     PYTHONPATH=src python -m aml.plots --t1

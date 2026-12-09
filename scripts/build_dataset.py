@@ -1,4 +1,4 @@
-"""Build the frozen data/ files from the Day 1 monthly merges (CLAUDE.md section 4). T1 only.
+"""Build the frozen data/ files from the Day 1 monthly merges. T1 only.
 
 Input: MyDrive/aml/ERA5_PARADIG_2016_2023/*.npz, one per month, each holding the ERA5 and
 PARDIG fields (time, 64, 64) in mm/h plus the times. Key names are detected: "X"/"era5",
@@ -77,7 +77,7 @@ def build(raw_dir: Path, out_dir: Path, overwrite: bool = False) -> dict:
     t = np.concatenate([m[2] for m in months])
     del months
     if Y.max() < 0.1:
-        raise ValueError("PARDIG max < 0.1: still in m/h? (CLAUDE.md known traps)")
+        raise ValueError("PARDIG max < 0.1: still in m/h?")
     X, Y, t = clean(X, Y, t)
 
     years = t.astype("datetime64[Y]").astype(int) + 1970

@@ -1,4 +1,4 @@
-"""All Drive paths in one place (CLAUDE.md sections 4 and 7). Owner: T1.
+"""All Drive paths in one place. Owner: T1.
 
 No other module may hard-code a Drive path. Paths are plain Path objects: importing this
 module never touches Drive. Set the env var AML_ROOT to point somewhere else (tests use a

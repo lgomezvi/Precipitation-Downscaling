@@ -1,4 +1,4 @@
-"""preds/{model}_{split}.npy -> metrics/{model}_{split}.json (CLAUDE.md section 4). Owner: T1.
+"""preds/{model}_{split}.npy -> metrics/{model}_{split}.json. Owner: T1.
 
 Reads only preds/*.npy and the truth; never imports a model module.
     PYTHONPATH=src python -m aml.eval --model unet --split val
