@@ -191,3 +191,4 @@
 
 ## Section 7: Questions (2 min) — Slide 17
 - **Slide 17:** Thank you & Questions (show `notebooks/final.ipynb` reproducibility summary: 74 CPU unit tests, self-contained Colab T4 notebook verified on a fresh runtime in `< 30 min`).
+<!-- done -->

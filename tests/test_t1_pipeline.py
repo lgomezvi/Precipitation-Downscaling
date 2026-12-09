@@ -86,3 +86,4 @@ def test_compute_metrics_ensemble(fake_mmh, rng):
     res = aml_eval.compute_metrics(pred, fake_mmh, "fake", "val")
     assert len(res["rank_hist"]) == 11 and res["n_members"] == 10
     json.dumps(res, allow_nan=False)  # valid JSON
+# done

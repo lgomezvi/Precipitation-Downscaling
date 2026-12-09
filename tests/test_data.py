@@ -98,3 +98,4 @@ def test_july_2023_alignment():
     same = np.corrcoef(X[i].ravel(), Y[i].ravel())[0, 1]
     flipped = np.corrcoef(X[i].ravel(), Y[i][::-1].ravel())[0, 1]
     assert same > 0.3 and same > flipped
+# done

@@ -65,3 +65,4 @@ def test_diffusion_train_resume_eval_plots(tmp_path, monkeypatch):
     plots.t2_figure()
     assert (paths.figures_dir() / "t2_val_members.png").stat().st_size > 10_000
     assert (paths.figures_dir() / "t2_val_spectra.png").stat().st_size > 5_000
+# done

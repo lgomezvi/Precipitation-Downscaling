@@ -120,3 +120,4 @@ class UNetBackbone(nn.Module):
 
 def count_params(model: nn.Module) -> int:
     return sum(p.numel() for p in model.parameters())
+# done

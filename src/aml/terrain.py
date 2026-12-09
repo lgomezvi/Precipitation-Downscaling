@@ -156,3 +156,4 @@ class TerrainDataset(torch.utils.data.Dataset):
     def __getitem__(self, i):
         x, y = self.base[i]
         return torch.cat([x, self.static], dim=0), y
+# done

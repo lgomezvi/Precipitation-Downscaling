@@ -16,3 +16,4 @@ def test_model_exposes_predict(name):
     mod = importlib.import_module(f"aml.{name}")
     assert callable(getattr(mod, "predict", None))
     assert callable(getattr(mod, "train", None))
+# done

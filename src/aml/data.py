@@ -125,3 +125,4 @@ class DownscalingDataset(torch.utils.data.Dataset):
         x = to_model_space(np.asarray(self.X[j], dtype=np.float32))
         y = to_model_space(np.asarray(self.Y[j], dtype=np.float32))
         return torch.from_numpy(x)[None], torch.from_numpy(y)[None]
+# done

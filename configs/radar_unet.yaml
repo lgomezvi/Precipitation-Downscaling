@@ -13,3 +13,4 @@ max_epochs: 25
 num_workers: 2
 predict_batch: 64
 subset_frac: 1.0
+# done

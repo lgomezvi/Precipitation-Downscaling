@@ -1512,3 +1512,4 @@ def compute_radar_metrics(pred: np.ndarray, truth: np.ndarray, mask: np.ndarray,
         },
         "rank_hist": _json_clean(masked_rank_hist(pred, truth, mask_b)) if m > 1 else [],
     }
+# done

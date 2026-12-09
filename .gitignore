@@ -25,3 +25,4 @@ credentials*.json
 # Small local test fixtures are allowed
 !tests/fixtures/
 !tests/fixtures/*.npy
+# done

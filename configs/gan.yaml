@@ -16,3 +16,4 @@ max_epochs: 30
 num_workers: 2
 predict_batch: 8
 critic_base_channels: 64
+# done

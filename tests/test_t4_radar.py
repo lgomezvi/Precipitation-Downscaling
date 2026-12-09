@@ -461,3 +461,4 @@ def test_phase2_splits_train_resume_eval_and_plots(tmp_path, monkeypatch):
     f_spec = radar_train.plot_radar_spectra("val")
     assert f_panels.exists() and f_panels.stat().st_size > 5_000
     assert f_spec.exists() and f_spec.stat().st_size > 5_000
+# done

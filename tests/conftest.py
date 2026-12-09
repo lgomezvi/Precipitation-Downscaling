@@ -13,3 +13,4 @@ def fake_mmh(rng):
     """(4, 64, 64) float32 rainfall in mm/h, mostly dry with some rain."""
     x = rng.gamma(0.3, 2.0, size=(4, 64, 64)).astype(np.float32)
     return np.clip(x, 0, 75)
+# done

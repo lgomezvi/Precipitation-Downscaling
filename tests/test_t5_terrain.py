@@ -136,3 +136,4 @@ def test_unet_terrain_pipeline_and_default_unet_intact(tmp_path, monkeypatch):
     assert on_disk["all"]["crps"] == pytest.approx(on_disk["all"]["mae"], rel=1e-5)
     assert res["model"] == "unet_terrain"
     json.dumps(on_disk, allow_nan=False)
+# done

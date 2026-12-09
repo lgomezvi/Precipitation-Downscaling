@@ -74,3 +74,4 @@ def test_summary_keys(fake_mmh):
 def test_shape_check(fake_mmh):
     with pytest.raises(ValueError):
         metrics.rmse(fake_mmh, fake_mmh)
+# done

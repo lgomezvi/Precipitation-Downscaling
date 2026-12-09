@@ -22,3 +22,4 @@ auth.authenticate_user()  # PARDIG only
 pip install -r requirements.txt
 PYTHONPATH=src pytest tests/
 ```
+<!-- done -->

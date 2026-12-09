@@ -34,3 +34,4 @@ def test_backward():
     m = UNetBackbone()
     m(torch.randn(2, 1, 64, 64)).mean().backward()
     assert m.inp.weight.grad is not None
+# done

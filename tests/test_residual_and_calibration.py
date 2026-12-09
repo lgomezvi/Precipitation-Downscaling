@@ -70,3 +70,4 @@ def test_residual_train_mixed_eval_and_calibration(tmp_path, monkeypatch):
     assert (paths.figures_dir() / "val_rank_hist.png").stat().st_size > 5_000
     assert (paths.figures_dir() / "val_spectra_all.png").stat().st_size > 5_000
     json.loads(paths.metrics_path("mixed", "val").read_text())
+# done
